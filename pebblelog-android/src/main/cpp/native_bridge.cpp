@@ -82,7 +82,7 @@ jint write(JNIEnv* env, jclass, jint priority, jstring tag, jstring message, jin
 
 jlongArray statistics(JNIEnv* env, jclass) {
     const auto s = engineStats();
-    jlong values[28] = {
+    jlong values[30] = {
         static_cast<jlong>(s.queue.accepted), static_cast<jlong>(s.queue.written),
         static_cast<jlong>(s.queue.committed), static_cast<jlong>(s.queue.synced),
         static_cast<jlong>(s.queue.queuedRecords), static_cast<jlong>(s.queue.queuedBytes),
@@ -96,8 +96,10 @@ jlongArray statistics(JNIEnv* env, jclass) {
     values[25] = static_cast<jlong>(s.queue.truncated);
     values[26] = static_cast<jlong>(s.queue.peakRecords);
     values[27] = static_cast<jlong>(s.queue.peakBytes);
-    jlongArray array = env->NewLongArray(28);
-    if (array) env->SetLongArrayRegion(array, 0, 28, values);
+    values[28] = static_cast<jlong>(s.compressionNanos);
+    values[29] = static_cast<jlong>(s.encryptionNanos);
+    jlongArray array = env->NewLongArray(30);
+    if (array) env->SetLongArrayRegion(array, 0, 30, values);
     return array;
 }
 

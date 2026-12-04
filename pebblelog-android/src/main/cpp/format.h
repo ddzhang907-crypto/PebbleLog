@@ -45,12 +45,13 @@ ScanResult decodeHeader(const uint8_t* data, size_t size, FileInfo& file, size_t
 struct Block {
     uint8_t* data = nullptr;
     size_t size = 0;
+    uint64_t compressionNanos = 0;
     Block() = default;
     ~Block();
     Block(const Block&) = delete;
     Block& operator=(const Block&) = delete;
 };
-bool encodeBlock(const uint8_t* frame, size_t length, uint32_t features, Block& out);
+bool encodeBlock(const uint8_t* frame, size_t length, uint32_t features, Block& out, uint64_t (*clock)() = nullptr);
 bool encryptBlock(Block& block, const uint8_t* file, size_t fileSize);
 
 using AcceptFrame = bool (*)(void*, const uint8_t*, size_t);

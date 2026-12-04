@@ -69,7 +69,7 @@ flowchart LR
 
 ## v2 可选压缩
 
-`Config.Builder.setCompressionEnabled(true)` 使 Writer 生成 v2 文件。每帧含独立算法标记、原始长度与存储长度。小于 1 KiB 或试压后没有变小的载荷直接封装。SDK 恢复、导出和桌面 CLI 共享有界解压与原有记录校验。关闭压缩时继续生成 v1。静态链接的 LZ4 来自上游 v1.11.1，许可证随源码保留。[格式决策](../adr/0006-frame-codecs-and-keys.md)
+`Config.Builder.setCompressionEnabled(true)` 使 Writer 生成 v2 文件。每帧含独立算法标记、原始长度与存储长度。小于 1 KiB 或试压后没有变小的载荷直接封装。SDK 恢复、导出和桌面 CLI 共享有界解压与原有记录校验。关闭压缩时继续生成 v1。会话统计分别累计实际 LZ4 调用的墙钟时间和认证加密阶段的墙钟时间。静态链接的 LZ4 来自上游 v1.11.1，许可证随源码保留。[格式决策](../adr/0006-frame-codecs-and-keys.md)
 
 ## 单进程持久化
 

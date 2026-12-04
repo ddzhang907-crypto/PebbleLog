@@ -7,6 +7,7 @@ struct EngineStats {
     QueueStats queue;
     RecoveryReport recovery;
     uint32_t cleanupErrors;
+    uint64_t compressionNanos, encryptionNanos;
 };
 using SnapshotVisit = bool (*)(void*, const char* directory, const char* name, int fd, size_t length);
 bool visitEngineSnapshot(SnapshotVisit visit, void* context);

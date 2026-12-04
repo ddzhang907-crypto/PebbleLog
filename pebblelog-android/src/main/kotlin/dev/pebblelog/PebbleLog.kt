@@ -180,6 +180,8 @@ object PebbleLog {
         val truncatedRecords get() = data[25]
         val peakQueuedRecords get() = data.getOrElse(26) { 0L }
         val peakQueuedBytes get() = data.getOrElse(27) { 0L }
+        val compressionNanos get() = data.getOrElse(28) { 0L }
+        val encryptionNanos get() = data.getOrElse(29) { 0L }
         fun queueFull(priority: Int): Long = if (priority in 2..7) data[15 + priority] else 0
     }
 

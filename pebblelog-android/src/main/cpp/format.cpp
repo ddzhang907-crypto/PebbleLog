@@ -188,7 +188,7 @@ void installTransform(Transform provider) { transform = provider; }
 
 Block::~Block() { free(data); }
 
-bool encodeBlock(const uint8_t* frame, size_t length, uint32_t features, Block& out) {
+bool encodeBlock(const uint8_t* frame, size_t length, uint32_t features, Block& out, uint64_t (*clock)()) {
     if (!frame || length < kFrameHeader + kFrameTail || length > kMaxInnerFrame || !features ||
         (features & ~kFeatures)) return false;
     const bool encryption = (features & kAesGcm) != 0;
@@ -198,8 +198,13 @@ bool encodeBlock(const uint8_t* frame, size_t length, uint32_t features, Block& 
     if (!p) return false;
     out.data = p;
     int compressed = 0;
-    if ((features & kLz4) && length >= 1024) compressed = LZ4_compress_default(reinterpret_cast<const char*>(frame),
-        reinterpret_cast<char*>(p + head), static_cast<int>(length), static_cast<int>(length - 1));
+    out.compressionNanos = 0;
+    if ((features & kLz4) && length >= 1024) {
+        const uint64_t begin = clock ? clock() : 0;
+        compressed = LZ4_compress_default(reinterpret_cast<const char*>(frame), reinterpret_cast<char*>(p + head),
+            static_cast<int>(length), static_cast<int>(length - 1));
+        if (clock) out.compressionNanos = clock() - begin;
+    }
     const size_t stored = (compressed > 0 ? static_cast<size_t>(compressed) : length) + auth;
     if (!compressed) memcpy(p + head, frame, length);
     memcpy(p, "PBL2", 4);

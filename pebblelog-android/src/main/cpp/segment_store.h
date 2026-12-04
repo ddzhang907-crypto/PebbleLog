@@ -18,6 +18,8 @@ public:
               uint64_t maxStorageBytes = 64 * 1024 * 1024, uint32_t retentionDays = 7, uint32_t features = 0, const uint8_t* descriptor = nullptr);
     WriterSink sink();
     bool snapshot(SnapshotVisit visit, void* context);
+    uint64_t compressionNanos() const { return __atomic_load_n(&compressionNanos_, __ATOMIC_RELAXED); }
+    uint64_t encryptionNanos() const { return __atomic_load_n(&encryptionNanos_, __ATOMIC_RELAXED); }
     uint32_t cleanupErrors() const { return __atomic_load_n(&cleanupErrors_, __ATOMIC_RELAXED); }
     RecoveryReport recover(CancelRecovery cancel = nullptr, void* context = nullptr) const;
     const char* name() const { return sealed_; }
@@ -52,6 +54,7 @@ private:
     uint32_t retentionDays_ = 0;
     bool cleanupDue_ = false;
     uint32_t cleanupErrors_ = 0;
+    uint64_t compressionNanos_ = 0, encryptionNanos_ = 0;
     int dir_ = -1, fd_ = -1;
     char process_[NAME_MAX + 1]{}, active_[128]{}, sealed_[128]{};
     size_t max_ = 0, used_ = 0, window_ = 0, base_ = 0, mapped_ = 0;

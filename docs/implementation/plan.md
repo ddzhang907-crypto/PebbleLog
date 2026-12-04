@@ -152,3 +152,7 @@ V01-05 是首个产品垂直切片的验收点。此前的 JNI 测试接收端�
 | [x] V01-14　接入文档与 v0.1 验收 | V01-12、13 的证据与阻塞清单齐备 | 复验 JVM 与 C 接入、接收码表、保留/Flush 语义、格式、导出缺口、兼容性和性能报告。隐私说明列明宿主对输入负责及文件、Logcat、导出可能含原文。按 PRD 第 11.5 节给出 PASS / FAIL / BLOCKED / SKIPPED，缺少双页运行或恢复证据时保留未完成。发布坐标和许可证由负责人另行确认。 |
 
 H2-02 归档的是 Smoke 证据。双页模拟器的工程加载已覆盖，H2-03 至 05 已提供环境、Sample、分层验证与证据脚本。主机格式、队列和其他不依赖设备的测试可先开展。各产品切片从实际工程发现构建任务，用 `verify-android` 留存命令、输入、产物和结果至 `artifacts/test-runs/<run-id>/`，用 `architecture-sync` 同步已经落地的结构，再用 `prepare-commit` 准备独立候选。[当前实现与实测](../architecture/current.md) · [测试策略](../testing/strategy.md) · [Harness 工作流](../engineering/AI_HARNESS.md)
+
+## v0.2 压缩、加密与可读导出
+
+V02-01 至 V02-05 已实现。固定版本 LZ4、Android Keystore 会话密钥、认证帧、宿主解密及密文原件导出分别提交。API 23/26/30/34/35 与 4/16 KB 实测通过，安全故障和性能数据见[接入及验收](../engineering/V02_INTEGRATION.md)。后续按台账执行 v0.3 异常诊断、v0.4 进程级 Hook 和 v0.5 授权系统日志。

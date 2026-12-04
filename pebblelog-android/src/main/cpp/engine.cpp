@@ -16,6 +16,9 @@ struct Session {
     RecoveryReport recovery;
     SegmentStore store;
     WriterQueue queue;
+    EngineStats stats() {
+        return {queue.stats(), recovery, store.cleanupErrors(), store.compressionNanos(), store.encryptionNanos()};
+    }
     static void* operator new(size_t, void* storage) noexcept { return storage; }
 };
 pthread_mutex_t registry = PTHREAD_MUTEX_INITIALIZER;
@@ -101,7 +104,7 @@ void prepareEngine() {
 EngineStats engineStats() {
     Guard lock(registry);
     if (!current) return last;
-    return {current->queue.stats(), current->recovery, current->store.cleanupErrors()};
+    return current->stats();
 }
 
 bool startEngine(const char* root, size_t maxFileBytes, uint64_t maxStorageBytes, uint32_t retentionDays, uint32_t features, const uint8_t* descriptor) {
@@ -198,7 +201,7 @@ FlushResult closeEngine(uint64_t deadline) {
             Guard lock(registry);
             if (current == active.session) {
                 detached = current;
-                last = {current->queue.stats(), current->recovery, current->store.cleanupErrors()};
+                last = current->stats();
                 current = nullptr;
                 missing = kClosed;
             }

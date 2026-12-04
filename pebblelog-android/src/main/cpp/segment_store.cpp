@@ -257,12 +257,18 @@ bool SegmentStore::rotate() {
 bool SegmentStore::putFrame(void* context, const uint8_t* p, size_t n) {
     auto& store = *static_cast<SegmentStore*>(context);
     if (store.features_) {
-        if (!format::encodeBlock(p, n, store.features_, store.block_)) return false;
+        if (!format::encodeBlock(p, n, store.features_, store.block_, monotonicNanos)) return false;
+        if (store.block_.compressionNanos) __atomic_fetch_add(&store.compressionNanos_, store.block_.compressionNanos, __ATOMIC_RELAXED);
         p = store.block_.data;
         n = store.block_.size;
     }
     if (n > store.max_ - store.used_ && !store.rotate()) return false;
-    if ((store.features_ & format::kAesGcm) && !format::encryptBlock(store.block_, store.header_, store.headerSize_)) return false;
+    if (store.features_ & format::kAesGcm) {
+        const uint64_t begin = monotonicNanos();
+        const bool ok = format::encryptBlock(store.block_, store.header_, store.headerSize_);
+        __atomic_fetch_add(&store.encryptionNanos_, monotonicNanos() - begin, __ATOMIC_RELAXED);
+        if (!ok) return false;
+    }
     // Publish the commit marker only after all preceding frame bytes were copied.
     return store.append(p, n - 4) && store.append(p + n - 4, 4);
 }
