@@ -27,7 +27,8 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--default", required=True)
     p.add_argument("--encrypted", required=True)
-    p.add_argument("--seconds", type=int, default=86400, help="active writer seconds per profile")
+    p.add_argument("--seconds", type=int, default=3600,
+                   help="active writer seconds per profile (default: 3600, formal release: 86400)")
     p.add_argument("--window", type=int, default=1800)
     p.add_argument("--restart-windows", action="store_true", help="Restart after every window instead of after the final checkpoint")
     p.add_argument("--offline", action="store_true")

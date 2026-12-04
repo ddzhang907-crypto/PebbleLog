@@ -173,7 +173,7 @@ H2 的工程 Smoke 验证库加载。V01-05 起，`full` 同时执行 mmap 跨�
 
 ### 收敛候选长稳
 
-`python tests/soak/run.py --offline --default emulator-5572 --encrypted emulator-5574` 使用两个独立 R8 测试宿主，默认各持续写入 86,400 秒。同一 PID 每半小时检查一次该时段的准入、顺序、同步和回读，并记录调用 p50/p95/p99、进程 CPU、Native 堆、fd 和磁盘峰值。结束后强停并换进程回读最后一个屏障。可用 `--seconds 20 --window 10` 检查脚本，也可附加 `--restart-windows` 覆盖反复重启。仅 `complete.json` 中的实际时长可以计入对应长稳验收。实体 ARM64/OEM 仍单独签收。
+`python tests/soak/run.py --offline --default emulator-5572 --encrypted emulator-5574` 使用两个独立 R8 测试宿主，产品收敛默认各实写 3,600 秒。正式发布前在候选版本上显式加 `--seconds 86400`，每种配置分别实写 24 小时。同一 PID 每半小时检查一次该时段的准入、顺序、同步和回读，并记录调用 p50/p95/p99、进程 CPU、Native 堆、fd 和磁盘峰值。结束后强停并换进程回读最后一个屏障。可用 `--seconds 20 --window 10` 检查脚本，也可附加 `--restart-windows` 覆盖反复重启。以逐窗口实际时长、接收与回读计数以及强停后新进程的结果验收。标准运行结束后汇总到 `complete.json`。实体 ARM64/OEM 仍单独签收。
 
 ### v0.5 分层验证
 
