@@ -66,11 +66,40 @@ class DiagnosticRunner : Instrumentation() {
         }
     }
 
+    private fun watchdog() {
+        val uri = Uri.parse("content://" + targetContext.packageName + ".diagnosticfixture")
+        fun call(mode: String) = requireNotNull(targetContext.contentResolver.call(uri, "watchdog-" + mode, run, null))
+        val root = folder(targetContext.packageName + ":diagnosticFixture")
+        val before = root.listFiles().orEmpty().toSet()
+        fun seen() = root.listFiles().orEmpty().filter { it.extension == "pdiag" && it !in before }.map {
+            check(it.readBytes()[4].toInt() == 1)
+            JournalProbe.read(it)
+        }.sortedBy { it.getLong("time") }
+        fun waitCount(n: Int) {
+            val end = SystemClock.elapsedRealtime() + 12000
+            while (seen().size < n && SystemClock.elapsedRealtime() < end) Thread.sleep(40)
+            check(seen().size == n) { "expected " + n + " events" }
+        }
+        call("start")
+        call("block")
+        waitCount(2)
+        val events = seen()
+        check(events[0].getString("kind") == "SUSPECTED_ANR" && events[1].getString("kind") == "MAIN_RESPONSIVE")
+        check(events[0].getString("mainStack").contains("sleep", ignoreCase = true))
+        check(events[0].getString("episode") == events[1].getString("episode") && events[1].getLong("elapsedMs") >= 600)
+        call("block")
+        waitCount(3)
+        call("stop")
+        Thread.sleep(2600)
+        check(seen().size == 3 && seen().last().getString("kind") == "SUSPECTED_ANR")
+    }
+
     override fun onStart() {
         val result = Bundle()
         try {
             when (phase) {
                 "crash" -> crash()
+                "watchdog" -> watchdog()
                 else -> error("unknown phase")
             }
             result.putString("diagnostics", "PASS")

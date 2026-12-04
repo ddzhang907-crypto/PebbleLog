@@ -22,9 +22,40 @@ open class DiagnosticProcess : ContentProvider() {
     override fun delete(uri: Uri, selection: String?, args: Array<String>?) = 0
     override fun update(uri: Uri, values: ContentValues?, selection: String?, args: Array<String>?) = 0
 
+    private fun watchdog(method: String): Bundle {
+        val app = requireNotNull(context)
+        when (method) {
+            "watchdog-start" -> {
+                val invalid = PebbleLog.Config.Builder().setWatchdogTimeoutMillis(499).build()
+                check(PebbleLog.init(app, invalid) == PebbleLog.InitResult.INVALID_ARGUMENT)
+                val config = PebbleLog.Config.Builder().setLogcatEnabled(false).setEncryptionEnabled(true)
+                    .setWatchdogTimeoutMillis(600).build()
+                check(PebbleLog.init(app, config) == PebbleLog.InitResult.ENGINE_NOT_READY)
+                val limit = SystemClock.elapsedRealtime() + 10000
+                while (PebbleLog.getInitializationResult() == PebbleLog.InitResult.ENGINE_NOT_READY &&
+                    SystemClock.elapsedRealtime() < limit) Thread.sleep(5)
+                check(Diagnostics.getWatchdogStatus() == CaptureStatus.ACTIVE && Diagnostics.getCrashStatus() == CaptureStatus.DISABLED)
+            }
+            "watchdog-block" -> {
+                val entered = java.util.concurrent.CountDownLatch(1)
+                android.os.Handler(android.os.Looper.getMainLooper()).post { entered.countDown(); SystemClock.sleep(2400) }
+                check(entered.await(5, java.util.concurrent.TimeUnit.SECONDS))
+                check(Log.i("DiagFixture", "ordinary writer during main stall") == LogResult.ACCEPTED)
+                check(PebbleLog.flush(true) == PebbleLog.OperationResult.COMPLETED)
+            }
+            "watchdog-stop" -> {
+                check(PebbleLog.close() == PebbleLog.OperationResult.COMPLETED)
+                check(Diagnostics.getWatchdogStatus() == CaptureStatus.DISABLED)
+            }
+            else -> error("Unknown watchdog operation")
+        }
+        return Bundle()
+    }
+
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle {
         val app = requireNotNull(context)
         val marker = requireNotNull(arg).also { require(it.matches(Regex("validation-[a-f0-9]{12}"))) }
+        if (method.startsWith("watchdog-")) return watchdog(method)
         val enabled = method != "off"
         val original = requireNotNull(Thread.getDefaultUncaughtExceptionHandler())
         val chain = Thread.UncaughtExceptionHandler { t, e ->

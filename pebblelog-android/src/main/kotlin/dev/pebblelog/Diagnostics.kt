@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Handler
 import android.os.HandlerThread
 import dev.pebblelog.internal.DiagnosticJournal
+import dev.pebblelog.internal.MainWatchdog
 import java.io.PrintWriter
 import java.io.Writer
 import java.util.concurrent.CountDownLatch
@@ -14,27 +15,49 @@ enum class CaptureStatus { DISABLED, ACTIVE, UNAVAILABLE }
 
 object Diagnostics {
     @Volatile private var status = CaptureStatus.DISABLED
-    private var session: Capture? = null
+    @Volatile private var watchdogStatus = CaptureStatus.DISABLED
+    @Volatile private var session: Capture? = null
+    @JvmStatic fun getWatchdogStatus(): CaptureStatus = watchdogStatus
     @JvmStatic fun getCrashStatus(): CaptureStatus = status
 
     @Synchronized
     internal fun start(app: Context, options: PebbleLog.Options) {
-        if (!options.crashCapture) return
-        val previous = Thread.getDefaultUncaughtExceptionHandler()
-        if (previous == null) { status = CaptureStatus.UNAVAILABLE; return }
+        val crash = options.crashCapture
+        val timeout = options.watchdogMillis
+        if (!crash && timeout == 0L) return
+        val previous = if (crash) Thread.getDefaultUncaughtExceptionHandler() else null
+        status = if (crash) CaptureStatus.UNAVAILABLE else CaptureStatus.DISABLED
+        watchdogStatus = if (timeout > 0) CaptureStatus.UNAVAILABLE else CaptureStatus.DISABLED
+        if (previous == null && timeout == 0L) return
         try {
             val journal = DiagnosticJournal(app, options.encryption)
             val capture = try { Capture(journal, previous) } catch (e: Throwable) { journal.close(); throw e }
             try {
-                Thread.setDefaultUncaughtExceptionHandler(capture)
+                if (previous != null) {
+                    Thread.setDefaultUncaughtExceptionHandler(capture)
+                    status = CaptureStatus.ACTIVE
+                }
                 session = capture
-                status = CaptureStatus.ACTIVE
+                if (timeout > 0) {
+                    watchdogStatus = CaptureStatus.ACTIVE
+                    capture.watchdog = MainWatchdog(journal, timeout) {
+                        synchronized(this@Diagnostics) {
+                            if (session === capture) watchdogStatus = CaptureStatus.UNAVAILABLE
+                        }
+                    }.apply { start() }
+                }
             } catch (e: Throwable) {
                 capture.stop()
+                session = null
                 throw e
             }
-        } catch (_: Exception) { status = CaptureStatus.UNAVAILABLE }
-          catch (_: OutOfMemoryError) { status = CaptureStatus.UNAVAILABLE }
+        } catch (_: Exception) { failed(crash, timeout) }
+          catch (_: OutOfMemoryError) { failed(crash, timeout) }
+    }
+
+    private fun failed(crash: Boolean, timeout: Long) {
+        if (crash) status = CaptureStatus.UNAVAILABLE
+        if (timeout > 0) watchdogStatus = CaptureStatus.UNAVAILABLE
     }
 
     @Synchronized
@@ -42,12 +65,14 @@ object Diagnostics {
         session?.stop()
         session = null
         status = CaptureStatus.DISABLED
+        watchdogStatus = CaptureStatus.DISABLED
     }
 
-    private class Capture(val journal: DiagnosticJournal, val previous: Thread.UncaughtExceptionHandler) :
+    private class Capture(val journal: DiagnosticJournal, val previous: Thread.UncaughtExceptionHandler?) :
         Thread.UncaughtExceptionHandler {
-        private val thread = HandlerThread("PebbleLog-emergency").apply { start() }
-        private val worker = Handler(thread.looper)
+        var watchdog: MainWatchdog? = null
+        private val thread = previous?.let { HandlerThread("PebbleLog-emergency").apply { start() } }
+        private val worker = thread?.let { Handler(it.looper) }
         private val reporting = AtomicBoolean()
         @Volatile private var active = true
 
@@ -58,7 +83,7 @@ object Diagnostics {
                 if (owner) {
                     val done = CountDownLatch(1)
                     val time = System.currentTimeMillis()
-                    if (worker.post {
+                    if (worker?.post {
                         try {
                             val stack = BoundedStack()
                             try { error.printStackTrace(PrintWriter(stack)) } catch (_: StackLimit) { }
@@ -69,12 +94,12 @@ object Diagnostics {
                             journal.record(entry)
                         } catch (_: Throwable) { /* The prior handler still owns process termination. */ }
                         finally { done.countDown() }
-                    }) done.await(250, TimeUnit.MILLISECONDS)
+                    } == true) done.await(250, TimeUnit.MILLISECONDS)
                 }
             } catch (_: InterruptedException) { Thread.currentThread().interrupt() }
               catch (_: Throwable) { /* The crash handler must always chain. */ }
             finally {
-                try { previous.uncaughtException(thread, error) }
+                try { previous?.uncaughtException(thread, error) }
                 finally { if (owner) reporting.set(false) }
             }
         }
@@ -82,7 +107,8 @@ object Diagnostics {
         fun stop() {
             active = false
             if (Thread.getDefaultUncaughtExceptionHandler() === this) Thread.setDefaultUncaughtExceptionHandler(previous)
-            worker.post { journal.close(); thread.quitSafely() }
+            watchdog?.stopChecking()
+            if (worker?.post { journal.close(); thread?.quitSafely() } != true) journal.close()
         }
     }
 
