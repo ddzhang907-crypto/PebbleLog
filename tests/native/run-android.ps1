@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string[]]$Serial)
+param([Parameter(Mandatory)][string[]]$Serial, [string]$EvidenceDir)
 
 $ErrorActionPreference = 'Stop'
 if (-not $env:ANDROID_HOME) { throw 'Set ANDROID_HOME to the Android SDK.' }
@@ -7,16 +7,20 @@ $cmakeBin = Join-Path $env:ANDROID_HOME 'cmake/3.22.1/bin'
 $cmake = Join-Path $cmakeBin 'cmake.exe'
 $toolchain = Join-Path $env:ANDROID_HOME 'ndk/29.0.14206865/build/cmake/android.toolchain.cmake'
 $adb = Join-Path $env:ANDROID_HOME 'platform-tools/adb.exe'
-$evidence = Join-Path $root ('artifacts/test-runs/native-' + (Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
-$null = New-Item -ItemType Directory -Path $evidence
+if (-not $EvidenceDir) {
+    $EvidenceDir = Join-Path $root ('artifacts/test-runs/native-' + (Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
+}
+$null = New-Item -ItemType Directory -Force -Path $EvidenceDir
 $targets = @('writer_queue_test', 'format_test')
 
 function Invoke-Checked([string]$Program, [string[]]$Arguments) {
+    $ErrorActionPreference = 'Continue'
     & $Program @Arguments
     if ($LASTEXITCODE -ne 0) { throw "$Program exited with $LASTEXITCODE" }
 }
 
 foreach ($device in $Serial) {
+    $deviceFile = $device -replace '[^a-zA-Z0-9_.-]', '_'
     $abi = (Invoke-Checked $adb @('-s', $device, 'shell', 'getprop', 'ro.product.cpu.abi')).Trim()
     if ($abi -notin @('arm64-v8a', 'armeabi-v7a', 'x86_64')) { throw "Unsupported ABI $abi" }
     $page = (Invoke-Checked $adb @('-s', $device, 'shell', 'getconf', 'PAGE_SIZE')).Trim()
@@ -37,7 +41,7 @@ foreach ($device in $Serial) {
             $testArgs += $fixture
         }
         Invoke-Checked $adb $testArgs |
-            Tee-Object -FilePath (Join-Path $evidence "$device-$abi-$page-$target.log")
+            Tee-Object -FilePath (Join-Path $EvidenceDir "$deviceFile-$abi-$page-$target.log")
     }
 }
-Write-Output ("Evidence " + (Split-Path -Leaf $evidence))
+Write-Output ("Evidence " + (Split-Path -Leaf $EvidenceDir))

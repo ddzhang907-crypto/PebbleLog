@@ -50,6 +50,16 @@ If no suitable device is connected, device verification is `BLOCKED`.
 
 Do not report tests for unimplemented features as passing.
 
+在 Windows 设置 `JAVA_HOME` 和 `ANDROID_HOME` 后，可执行：
+
+```powershell
+./scripts/verify.ps1 -Level fast
+./scripts/verify.ps1 -Level device -Serial emulator-5554
+./scripts/verify.ps1 -Level full -Serial @('emulator-5554','emulator-5556')
+```
+
+脚本先发现实际 Gradle 任务。fast 构建双语言 Sample 并测试桌面 Parser，JVM 测试按源码存在性记录。device 增加所选设备的 Debug 仪器、JNI Smoke 和 Native 用例。full 增加 R8、contract、Release AAR 三 ABI 的 ELF 和 APK ZIP 对齐。每次生成独立报告，设备缺失会产生可复查的 BLOCKED。对已有运行执行 `./scripts/collect-evidence.ps1 -RunDir <目录>` 可重建 Markdown 与 JSON 索引。
+
 ## 4. Evidence Location
 
 Use:
