@@ -1,9 +1,11 @@
 pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
 dependencyResolutionManagement {
     repositories {
-        exclusiveContent {
-            forRepository { maven { url = uri(providers.gradleProperty('pebbleRepository').get()) } }
-            filter { includeGroup 'local.pebblelog.verification' }
+        if (providers.gradleProperty('pebbleRepository').isPresent()) {
+            exclusiveContent {
+                forRepository { maven { url = uri(providers.gradleProperty('pebbleRepository').get()) } }
+                filter { includeGroup 'local.pebblelog.verification' }
+            }
         }
         google()
         mavenCentral()

@@ -2,6 +2,8 @@
 
 ## 产品收敛
 
+R4 裸 AAR 复核（L0）将最终核心文件单独复制给两个 `compileSdk 35` Java/R8 宿主，关闭 Kotlin 自动依赖，仅显式声明 stdlib 1.9.25。两个宿主均回读 2/2 条，依赖树没有 PebbleLog Maven 坐标。裸 AAR 的 Prefab 与显式 CMake 也在 4 KB、16 KB 模拟器通过四语言共写、符号导出和对齐检查。证据 `maven-f6f2dd23fdf3`、`maven-1cbb3592134b`、`V01-12-host-20261205-015523-859`。
+
 负责人已批准本轮完成后自动推送并整合所有已提交的任务分支到 `main`。两条交付分支为祖先关系，历史均可保留。收敛门槛调整为默认和加密配置各实写 1 小时并验强停恢复，正式发布仍需 24 小时及实体设备复核。
 
 全新检出仅用 Wrapper 和现有 SDK/JDK 离线构建三个 Maven 模块、Sample 和桌面工具，未复制 `local.properties`。两个 `compileSdk 35` 仓库外混合 R8 宿主均从新仓安装回读。两次构建的原生代码段一致，三 ABI 的同批符号均匹配。跨检出的 Build ID、缩减规则及许可文本换行不同，须随交付版本保管对应符号。证据 `convergence-R6/clean-build`。

@@ -46,6 +46,11 @@ android {
     }
 }
 dependencies {
-    def artifact = support ? 'pebblelog-support' : (mixed ? 'pebblelog-system' : 'pebblelog-android')
-    implementation("local.pebblelog.verification:${artifact}:${providers.gradleProperty('sdkVersion').get()}") { changing = true }
+    if (providers.gradleProperty('standaloneAar').isPresent()) {
+        implementation files('pebblelog-android.aar')
+        implementation 'org.jetbrains.kotlin:kotlin-stdlib:1.9.25'
+    } else {
+        def artifact = support ? 'pebblelog-support' : (mixed ? 'pebblelog-system' : 'pebblelog-android')
+        implementation("local.pebblelog.verification:${artifact}:${providers.gradleProperty('sdkVersion').get()}") { changing = true }
+    }
 }

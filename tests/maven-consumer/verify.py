@@ -1,4 +1,4 @@
-"""Build a separate Release consumer using only the local Maven repository."""
+"""Build a separate Release consumer from published Maven metadata or a standalone AAR."""
 import argparse
 import hashlib
 import json
@@ -49,7 +49,7 @@ def main():
     parser.add_argument("--gradle", type=Path, required=True)
     parser.add_argument("--jdk", type=Path, required=True)
     parser.add_argument("--agp", choices=("8.6.1", "9.4.1"), required=True)
-    parser.add_argument("--kind", choices=("java", "mixed", "support", "measure"), required=True)
+    parser.add_argument("--kind", choices=("java", "mixed", "support", "measure", "aar"), required=True)
     parser.add_argument("--serial", required=True)
     parser.add_argument("--offline", action="store_true")
     args = parser.parse_args()
@@ -63,6 +63,7 @@ def main():
     print("Evidence", report, flush=True)
     version = re.search(r"^pebblelogVersion=(.+)$", (ROOT/"gradle.properties").read_text(), re.M)[1]
     repository = ROOT / "build/verification-maven"
+    aar = repository / "local/pebblelog/verification/pebblelog-android" / version / ("pebblelog-android-"+version+".aar")
     def device(*cmd):
         return subprocess.check_output([str(adb), "-s", args.serial, *map(str, cmd)],
                                        text=True, encoding="utf-8", errors="replace", timeout=95).strip()
@@ -71,9 +72,16 @@ def main():
     with tempfile.TemporaryDirectory(prefix="pebblelog-consumer-") as temp:
         host = Path(temp)/"host"
         shutil.copytree(FIXTURE, host, ignore=shutil.ignore_patterns("*.py", "__pycache__", "build", ".gradle", ".cxx"))
-        (host/"gradle.properties").write_text("android.useAndroidX=true\norg.gradle.jvmargs=-Xmx1536m -Dfile.encoding=UTF-8\n")
-        cmd = [args.gradle.resolve(), "-p", host, "--console=plain", "-PpebbleRepository="+str(repository),
+        properties = "android.useAndroidX=true\norg.gradle.jvmargs=-Xmx1536m -Dfile.encoding=UTF-8\n"
+        cmd = [args.gradle.resolve(), "-p", host, "--console=plain",
                "-PhostAgp="+args.agp, "-PsdkVersion="+version, "-PhostId="+package]
+        if args.kind == "aar":
+            shutil.copyfile(aar, host/"pebblelog-android.aar")
+            properties += "kotlin.stdlib.default.dependency=false\n"
+            cmd.append("-PstandaloneAar")
+        else:
+            cmd.append("-PpebbleRepository="+str(repository))
+        (host/"gradle.properties").write_text(properties)
         if args.kind == "measure":
             cmd.append("-PmeasureField")
         if args.kind == "support":
@@ -87,7 +95,10 @@ def main():
                 cmd.append("-PlegacyKotlin")
         call(cmd + ["assembleRelease"], env, report/"build.log")
         apk = next((host/"build/outputs/apk/release").glob("*.apk"))
-        aar = repository / "local/pebblelog/verification/pebblelog-android" / version / ("pebblelog-android-"+version+".aar")
+        if args.kind == "aar":
+            deps = call(cmd + ["dependencies", "--configuration", "releaseRuntimeClasspath"], env, report/"dependencies.txt")
+            assert "local.pebblelog.verification" not in deps
+            assert any(line.rstrip().endswith("org.jetbrains.kotlin:kotlin-stdlib:1.9.25") for line in deps.splitlines())
         check_symbols(aar, sdk, Path(temp))
         with ZipFile(aar) as archive, ZipFile(apk) as product:
             assert "minCompileSdk=35" in archive.read("META-INF/com/android/build/gradle/aar-metadata.properties").decode()
