@@ -7,6 +7,7 @@ import re
 import sys
 import time
 import uuid
+import xml.etree.ElementTree as ET
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "validation"))
 from run import ROOT, command
@@ -58,6 +59,50 @@ def main():
             raise RuntimeError(output)
         if capture:
             assert ("capture=cross_uid=true stored=1" if label == "granted" else "capture=no_records") in output
+
+    def standalone():
+        tag = "PbS" + uuid.uuid4().hex[:12]
+        device("shell", "am", "force-stop", HOST)
+        device("shell", "am", "start", "-W", "-n", HOST + "/.StandaloneActivity", "--es", "tag", tag)
+        pid = device("shell", "pidof", HOST).strip()
+        assert pid.isdecimal()
+        until = time.monotonic() + 20
+        clicked = False
+        layout_path = "/data/local/tmp/pebblelog-" + tag + ".xml"
+        while time.monotonic() < until:
+            device("shell", "uiautomator", "dump", "--compressed", layout_path)
+            layout = device("shell", "cat", layout_path)
+            start = layout.find("<hierarchy")
+            end = layout.rfind("</hierarchy>")
+            if start < 0 or end < start:
+                continue
+            for node in ET.fromstring(layout[start:end + len("</hierarchy>")]).iter("node"):
+                if (node.get("package"), node.get("resource-id"), node.get("text")) != (
+                        HOST, "android:id/button1", "同意本次采集"):
+                    continue
+                x1, y1, x2, y2 = map(int, re.findall(r"\d+", node.attrib["bounds"]))
+                device("shell", "input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2))
+                clicked = True
+                break
+            if clicked:
+                break
+        device("shell", "rm", "-f", layout_path)
+        if not clicked:
+            detail = device("logcat", "-d", "-b", "main", "--pid=" + pid, "-s", tag + ":I")
+            raise RuntimeError("Standalone consent button unavailable: " + detail[-700:])
+        until = time.monotonic() + 20
+        while time.monotonic() < until:
+            lines = device("logcat", "-d", "-b", "main", "--pid=" + pid, "-s", tag + ":I")
+            if "FIXTURE_APP_PASS stored=1 source=6" in lines:
+                assert "buffer=main event=READY" not in lines
+                (folder / "standalone.txt").write_text("non_debuggable_release=true\nlaunch=am_start\nsource=6\nstored=1\n",
+                                                       encoding="utf-8")
+                print("Standalone R8 host: cross-UID event verified", flush=True)
+                return
+            if "FIXTURE_APP_FAILED" in lines:
+                break
+            time.sleep(0.2)
+        raise RuntimeError("Standalone R8 host failed to export the cross-UID event")
 
     def live_revoke():
         tag = "PbS" + uuid.uuid4().hex[:12]
@@ -114,6 +159,7 @@ def main():
             device("shell", "pm", "grant", HOST, PERMISSION)
             verify("granted", "GRANTED_UNCONFIRMED")
             if args.capture:
+                standalone()
                 live_revoke()
         finally:
             device("shell", "pm", "revoke", HOST, PERMISSION)

@@ -62,11 +62,16 @@ function Instrument([string]$Target, [string]$Variant, [string]$DeviceDir) {
 try {
     Step 'Android build' {
         if (-not $env:ANDROID_HOME -or -not $env:JAVA_HOME) { throw 'BLOCKED Set ANDROID_HOME and JAVA_HOME' }
-        GradleTasks @(':pebblelog-android:assembleDebug',':pebblelog-sample:assembleDebug') 'debug' @()
+        GradleTasks @(':pebblelog-android:assembleDebug',':pebblelog-sample:assembleDebug',':pebblelog-system:assembleDebug') 'debug' @()
     }
-    $unit = @(Get-ChildItem -Path "$root/pebblelog-*/src/test*" -Include *.kt,*.java -Recurse -File)
-    if ($unit) {
-        Step 'JVM tests' { GradleTasks @(':pebblelog-android:testDebugUnitTest',':pebblelog-sample:testDebugUnitTest') 'jvm' @() }
+    $unitTasks = @(foreach ($module in Get-ChildItem -Directory -Path "$root/pebblelog-*") {
+        $source = Join-Path $module.FullName 'src/test'
+        if ((Test-Path -LiteralPath $source) -and (Get-ChildItem -Path $source -Include *.kt,*.java -Recurse -File)) {
+            ":$($module.Name):testDebugUnitTest"
+        }
+    })
+    if ($unitTasks) {
+        Step 'JVM tests' { GradleTasks $unitTasks 'jvm' @() }
     } else { Result 'JVM tests' 'SKIPPED' 'No JVM test sources in the current modules' }
     Step 'Desktop portable format' {
         $cmakeBin = Join-Path $env:ANDROID_HOME 'cmake/3.22.1/bin'
@@ -88,7 +93,7 @@ try {
         }
         Step 'Instrumentation build' { GradleTasks @(':pebblelog-sample:assembleDebugAndroidTest') 'instrument' @() }
         if ($Level -eq 'full') {
-            Step 'Release build' { GradleTasks @(':pebblelog-android:assembleRelease',':pebblelog-sample:assembleRelease') 'release' @() }
+            Step 'Release build' { GradleTasks @(':pebblelog-android:assembleRelease',':pebblelog-sample:assembleRelease',':pebblelog-system:assembleRelease') 'release' @() }
             Step 'Contract build' {
                 GradleTasks @(':pebblelog-sample:assembleContract',':pebblelog-sample:assembleContractAndroidTest') 'contract' @('-PpebblelogContractTests')
             }
@@ -110,6 +115,20 @@ try {
                         if (-not $report.aligned16k) { throw "Unaligned LOAD segment in $name" }
                     }
                 } finally { $aar.Dispose() }
+            }
+            Step 'Release AAR permission manifests' {
+                foreach ($module in @('pebblelog-android','pebblelog-system')) {
+                    $archive = [IO.Compression.ZipFile]::OpenRead("$root/$module/build/outputs/aar/$module-release.aar")
+                    try {
+                        $reader = [IO.StreamReader]::new($archive.GetEntry('AndroidManifest.xml').Open())
+                        try { [xml]$manifest = $reader.ReadToEnd() } finally { $reader.Dispose() }
+                        foreach ($node in $manifest.SelectNodes('//*[starts-with(local-name(),"uses-permission")]')) {
+                            if ($node.GetAttribute('name','http://schemas.android.com/apk/res/android') -eq 'android.permission.READ_LOGS') {
+                                throw "Unexpected default READ_LOGS declaration in $module"
+                            }
+                        }
+                    } finally { $archive.Dispose() }
+                }
             }
             Step 'APK zip alignment' {
                 $zipalign = Join-Path $env:ANDROID_HOME 'build-tools/36.0.0/zipalign.exe'

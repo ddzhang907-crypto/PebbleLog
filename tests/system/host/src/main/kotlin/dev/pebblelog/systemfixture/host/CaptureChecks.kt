@@ -56,11 +56,12 @@ internal class CaptureChecks(private val test: Instrumentation, private val tag:
         await("recovery") { PebbleLog.getStatistics()?.recoveryFinished == true }
     }
 
-    private fun request(target: Int = pid, millis: Long = 8000, max: Int = 16): CaptureSession {
+    private fun request(target: Int = pid, millis: Long = 8000, max: Int = 16,
+                        buffer: SystemLogBuffer = SystemLogBuffer.MAIN): CaptureSession {
         await("consent activity") { activity.hasWindowFocus() }
         lateinit var session: CaptureSession
         test.runOnMainSync {
-            session = SystemCapture.request(activity, SystemLogScope(peerPackage, target, SystemLogBuffer.MAIN,
+            session = SystemCapture.request(activity, SystemLogScope(peerPackage, target, buffer,
                 tag, setOf("READY", "BEFORE", "WRONG_TAG", "AFTER_STOP"), millis, max), peer)
         }
         return session
@@ -147,9 +148,13 @@ internal class CaptureChecks(private val test: Instrumentation, private val tag:
             val wrong = request(target = pid + 100000, millis = 2000)
             choose(wrong, true)
             waitFor(wrong, CaptureSession.State.UNCONFIRMED)
+            val wrongBuffer = request(millis = 2000, buffer = SystemLogBuffer.SYSTEM)
+            choose(wrongBuffer, true)
+            waitFor(wrongBuffer, CaptureSession.State.UNCONFIRMED)
             val session = request(max = 1)
             choose(session, true)
             waitFor(session, CaptureSession.State.CAPTURING)
+            check(request().state == CaptureSession.State.BUSY)
             android.util.Log.i(tag, "PB_EVENT WRONG_TAG")
             emit(2)
             waitFor(session, CaptureSession.State.LIMIT_REACHED)
