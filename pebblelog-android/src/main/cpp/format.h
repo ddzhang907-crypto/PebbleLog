@@ -33,6 +33,8 @@ using VisitRecord = bool (*)(void*, const RecordView&);
 class FrameBatch {
 public:
     FrameBatch() = default;
+    uint64_t frameNumber() const { return frame_; }
+    uint64_t firstInBatch() const { return first_; }
     uint64_t lastSealed() const { return sealed_; }
     ~FrameBatch();
     FrameBatch(const FrameBatch&) = delete;

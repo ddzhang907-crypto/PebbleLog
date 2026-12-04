@@ -7,19 +7,30 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 object PebbleLog {
-    enum class InitResult { READY, ENGINE_NOT_READY, NATIVE_LOAD_FAILED, INVALID_ARGUMENT, STORAGE_FAILED, CLOSING, CLOSED }
+    enum class InitResult { READY, ENGINE_NOT_READY, NATIVE_LOAD_FAILED, INVALID_ARGUMENT, STORAGE_FAILED, CLOSING, CLOSED, CONFIG_CONFLICT }
 
     enum class OperationResult { COMPLETED, SCHEDULED, BUSY, TIMEOUT, CLOSED, FAILED }
 
-    class Config private constructor(private val maxMessageBytes: Int) {
+    class Config private constructor(internal val maxFileSize: Int, internal val maxStorageSize: Long,
+                                     internal val retentionDays: Int) {
         class Builder {
-            fun build(): Config = Config(256 * 1024)
+            private var fileBytes = 8 * 1024 * 1024
+            private var storageBytes = 64L * 1024 * 1024
+            private var days = 7
+            fun setMaxFileSize(bytes: Int) = apply { fileBytes = bytes }
+            fun setMaxStorageSize(bytes: Long) = apply { storageBytes = bytes }
+            fun setRetentionDays(value: Int) = apply { days = value }
+            fun build(): Config = Config(fileBytes, storageBytes, days)
         }
+
+        internal fun valid() = maxFileSize >= 328102 && maxStorageSize >= maxFileSize && retentionDays in 1..36500
+        internal fun matches(other: Config) = maxFileSize == other.maxFileSize &&
+            maxStorageSize == other.maxStorageSize && retentionDays == other.retentionDays
 
         @JvmSynthetic
         internal fun encode(): ByteArray =
             ByteBuffer.allocate(Int.SIZE_BYTES).order(ByteOrder.LITTLE_ENDIAN)
-                .putInt(maxMessageBytes).array()
+                .putInt(256 * 1024).array()
     }
 
     @Volatile
@@ -28,6 +39,7 @@ object PebbleLog {
     @Volatile
     private var opening = false
     private var closeRunning = false
+    private var activeConfig: Config? = null
 
     @JvmStatic
     fun getInitializationResult(): InitResult? = initialization
@@ -36,12 +48,15 @@ object PebbleLog {
     @Synchronized
     fun init(context: Context?, config: Config?): InitResult {
         val app = context?.applicationContext ?: return InitResult.INVALID_ARGUMENT
-        if (config == null) return InitResult.INVALID_ARGUMENT
-        initialization?.let { if (it != InitResult.CLOSED) return it }
+        if (config == null || !config.valid()) return InitResult.INVALID_ARGUMENT
+        initialization?.let {
+            if (it != InitResult.CLOSED) return if (activeConfig?.matches(config) == true) it else InitResult.CONFIG_CONFLICT
+        }
+        activeConfig = config
         val result = try {
             System.loadLibrary("pebblelog")
             when (NativeBridge.nativeInit(config.encode())) {
-                NativeBridge.INIT_OPEN_STORAGE -> openInBackground(app)
+                NativeBridge.INIT_OPEN_STORAGE -> openInBackground(app, config)
                 NativeBridge.INIT_ENGINE_NOT_READY -> InitResult.ENGINE_NOT_READY
                 NativeBridge.INIT_INVALID_ARGUMENT -> InitResult.INVALID_ARGUMENT
                 else -> InitResult.NATIVE_LOAD_FAILED
@@ -53,11 +68,11 @@ object PebbleLog {
         return result
     }
 
-    private fun openInBackground(app: Context): InitResult {
+    private fun openInBackground(app: Context, config: Config): InitResult {
         opening = true
         val worker = Runnable {
             val result = try {
-                if (NativeBridge.nativeOpen(app.noBackupFilesDir.absolutePath, 8 * 1024 * 1024))
+                if (NativeBridge.nativeOpen(app.noBackupFilesDir.absolutePath, config.maxFileSize, config.maxStorageSize, config.retentionDays))
                     InitResult.READY else InitResult.STORAGE_FAILED
             } catch (_: RuntimeException) {
                 InitResult.STORAGE_FAILED
@@ -98,6 +113,7 @@ object PebbleLog {
         val lockedSegments get() = data[12]
         val recoveryErrors get() = data[13]
         val recoveryFinished get() = data[14] != 0L
+        val cleanupErrors get() = data[23]
         fun queueFull(priority: Int): Long = if (priority in 2..7) data[15 + priority] else 0
     }
 

@@ -57,13 +57,19 @@ flowchart LR
 
 初始化线程打开 `noBackupFilesDir/pebblelog/p-<进程名>/`。系统随机 ID、创建时刻和 PID 组成段名，创建使用独占标志和私有权限。Writer 写满窗口前按实际页大小对齐，新窗口先以 `posix_fallocate` 落实空间，再映射及复制字节。接收序号、进入映射的记录前缀、已封帧和已同步进度独立统计。`flush(true, timeoutMillis)` 等待指定前缀的帧和文件、目录同步。关闭在 Writer 线程排空、解除映射、裁去预留尾并封存为 `.pblog`，下一次初始化创建新会话。宿主主线程只发起异步 Flush，关闭使用零等待。[引擎生命周期](../../pebblelog-android/src/main/cpp/engine.cpp) · [映射与封存](../../pebblelog-android/src/main/cpp/segment_store.cpp)
 
-4 KB、16 KB 模拟器均已回读 Java、Kotlin 及跨窗口大记录，核对双时钟、PID/TID、级别、来源、标志和 UTF-8 正文。Native 故障用例在扩窗时注入 ENOSPC，原件保留此前已同步帧，资源关闭后文件描述符计数回到基线。旧活跃段恢复见下节，实际跨段轮转由 V01-09 验证。[主机调用验收](../../pebblelog-sample/src/androidTestDebug/kotlin/dev/pebblelog/sample/ProductionIngressTest.kt) · [Native 故障用例](../../tests/native/segment_store_test.cpp)
+4 KB、16 KB 模拟器均已回读 Java、Kotlin 及跨窗口大记录，核对双时钟、PID/TID、级别、来源、标志和 UTF-8 正文。Native 故障用例在扩窗时注入 ENOSPC，原件保留此前已同步帧，资源关闭后文件描述符计数回到基线。旧活跃段恢复见下节，跨段轮转见下节。[主机调用验收](../../pebblelog-sample/src/androidTestDebug/kotlin/dev/pebblelog/sample/ProductionIngressTest.kt) · [Native 故障用例](../../tests/native/segment_store_test.cpp)
 
 ## 退出恢复与同步进度
 
 后台线程在新会话就绪后扫描同一进程目录。只有能取得独占写锁，且文件名、进程名、随机 ID 与有效头相符的 `.active` 段可恢复。扫描按帧或 64 KiB 零尾分步进行，每 5 毫秒检查让出 CPU 的时机。完整段裁去已验证的空尾后封存。坏尾以 `.partial.pblog` 保存原字节，Parser 可返回有效前缀及确切停止原因。封存时在目录锁内核对文件身份与目标名称，以 `renameat` 改名并同步目录。[恢复实现](../../pebblelog-android/src/main/cpp/recovery.cpp)
 
 Writer 默认每秒异步封帧。同步 Flush 和最终关闭分别以实际系统同步结果推进水位。关闭超时会保留句柄，在后台完成剩余工作。`getStatistics()` 可查询四个序号水位、分级满载、恢复及关闭状态。两种页大小均已验证同步后强杀、帧内强杀、目标文件冲突、未知文件和占用写锁的段。[强杀测试](../../tests/native/recovery_test.cpp)
+
+## 轮转与保留
+
+Writer 在整帧将超出段大小前轮转。新段头记录实际首条接收序号和帧号。封存旧段保留独占写锁、fd 和末序号，显式同步 Flush 须同步全部待处理旧段、当前映射与 fd，并确认目录同步。积累 8 个旧 fd 或旧段占用达到存储配额时，Writer 会提前同步旧段并释放句柄。任一旧段同步失败，已确认水位停在上次成功位置。
+
+`Config.Builder` 可设置 `setMaxFileSize`、`setMaxStorageSize`、`setRetentionDays`，默认分别为 8 MiB、64 MiB、7 天。清理分批考虑最旧 128 个候选，使用进程目录、文件头、名字、inode 和独占锁核对所有权。活跃段、带锁旧段、部分段及无法核对身份的文件保留。受保护字节暂时超过配额时，后续同步会再尝试。两个实际进程在独立目录中轮转，双页模拟器验证了旧段 I/O 故障、按额与按期清理，以及同 PID 新会话的文件身份。[清理实现](../../pebblelog-android/src/main/cpp/retention.cpp) · [轮转故障用例](../../tests/native/rotation_test.cpp)
 
 ## H2-02 实测覆盖
 
@@ -73,6 +79,6 @@ Writer 默认每秒异步封帧。同步 Flush 和最终关闭分别以实际系
 | APK ZIP 对齐 | PASS | Debug、Release 中的三个库均未压缩，ZIP 数据起点均为 16 KB 的倍数。两个最终 APK 均通过 Build Tools 36.0.0 的 `zipalign -c -P 16 -v 4` |
 | 4 KB 真机 | PASS | Android 14 / API 34 的 32 位 ARM 设备上，`getconf PAGE_SIZE` 与 JNI 均返回 4096。Debug 和 R8 Release 均成功注册、加载并返回预期结果，两条 Debug Instrumentation 断言用例通过 |
 | 4 KB / 16 KB 模拟器 | PASS | 同一套 Debug、R8 Release APK 在 API 34 和 API 35 的 x86_64 AVD 上成功加载。`getconf PAGE_SIZE` 和 JNI 分别得到 4096、16384，两端 Kotlin 运算均返回 −5，Java 运算均返回 2147483648。两端各通过三条 Debug 仪器用例。补验证据编号 `H2-pages`。 |
-| mmap 运行测试 | 部分通过 | V01-05 已在两种页大小上验证写入、同步、封存重开、跨窗口和扩展失败。轮转、进程强杀恢复与跨页环境读档按后续切片分别验收。 |
+| mmap 运行测试 | 部分通过 | V01-05 已在两种页大小上验证写入、同步、封存重开、跨窗口和扩展失败。V01-06、V01-09 已验证强杀恢复与轮转，跨页环境互读列入 V01-12。 |
 
 本次运行编号为 `H2-02-20261204-145511`。复验步骤见[测试策略](../testing/strategy.md)。

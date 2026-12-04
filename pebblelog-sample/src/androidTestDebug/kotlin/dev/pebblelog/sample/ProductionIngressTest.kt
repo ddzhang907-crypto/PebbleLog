@@ -85,5 +85,25 @@ class ProductionIngressTest {
         val secondFile = (sealed() - existing - firstFile).single()
         assertEquals(1L, StorageReadProbe.read(secondFile).single().sequence)
         assertEquals(3, StorageReadProbe.read(firstFile).size)
+
+        val rotate = PebbleLog.Config.Builder().setMaxFileSize(350 * 1024).setRetentionDays(7).build()
+        assertEquals(PebbleLog.InitResult.INVALID_ARGUMENT,
+            PebbleLog.init(context, PebbleLog.Config.Builder().setMaxFileSize(1024).build()))
+        val priorSegments = sealed()
+        assertEquals(PebbleLog.InitResult.ENGINE_NOT_READY, PebbleLog.init(context, rotate))
+        waitReady()
+        assertEquals(PebbleLog.InitResult.CONFIG_CONFLICT, JavaInteropProbe.initialize(context))
+        val frame = "z".repeat(200 * 1024)
+        assertEquals(LogResult.ACCEPTED, JavaInteropProbe.write("rotate-java", frame))
+        assertEquals(LogResult.ACCEPTED, Log.d("rotate-kotlin", frame))
+        assertEquals(PebbleLog.OperationResult.COMPLETED, PebbleLog.flush(true, 5000))
+        assertEquals(PebbleLog.OperationResult.COMPLETED, PebbleLog.close())
+        val rotated = sealed() - priorSegments
+        assertEquals(2, rotated.size)
+        val frames = rotated.flatMap { StorageReadProbe.read(it) }.sortedBy { it.sequence }
+        assertEquals(listOf(1L, 2L), frames.map { it.sequence })
+        assertEquals(listOf("rotate-java", "rotate-kotlin"), frames.map { String(it.tag, Charsets.UTF_8) })
+        frames.forEach { assertEquals(frame, String(it.message, Charsets.UTF_8)) }
+        assertEquals(0L, PebbleLog.getStatistics()!!.cleanupErrors)
     }
 }

@@ -92,10 +92,10 @@ bool processName(char (&name)[NAME_MAX + 1]) {
 EngineStats engineStats() {
     Guard lock(registry);
     if (!current) return last;
-    return {current->queue.stats(), current->recovery};
+    return {current->queue.stats(), current->recovery, current->store.cleanupErrors()};
 }
 
-bool startEngine(const char* root, size_t maxFileBytes) {
+bool startEngine(const char* root, size_t maxFileBytes, uint64_t maxStorageBytes, uint32_t retentionDays) {
     Guard launch(starting);
     {
         Lease active;
@@ -109,7 +109,7 @@ bool startEngine(const char* root, size_t maxFileBytes) {
     void* storage = malloc(sizeof(Session));
     auto* s = storage ? new(storage) Session() : nullptr;
     const QueueLimits limits{8192, 4 * 1024 * 1024, 256, 256 * 1024, 8, 1000};
-    const bool ready = s && processName(process) && s->store.open(root, process, maxFileBytes) &&
+    const bool ready = s && processName(process) && s->store.open(root, process, maxFileBytes, maxStorageBytes, retentionDays) &&
                        s->queue.start(limits, s->store.sink());
     {
         Guard lock(registry);
@@ -152,7 +152,7 @@ FlushResult closeEngine(uint64_t deadline) {
             Guard lock(registry);
             if (current == active.session) {
                 detached = current;
-                last = {current->queue.stats(), current->recovery};
+                last = {current->queue.stats(), current->recovery, current->store.cleanupErrors()};
                 current = nullptr;
                 missing = kClosed;
             }

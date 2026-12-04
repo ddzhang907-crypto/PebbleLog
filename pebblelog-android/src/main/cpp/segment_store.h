@@ -13,13 +13,16 @@ public:
     ~SegmentStore();
     SegmentStore(const SegmentStore&) = delete;
     SegmentStore& operator=(const SegmentStore&) = delete;
-    bool open(const char* privateRoot, const char* process, size_t maxFileBytes);
+    bool open(const char* privateRoot, const char* process, size_t maxFileBytes,
+              uint64_t maxStorageBytes = 64 * 1024 * 1024, uint32_t retentionDays = 7);
     WriterSink sink();
+    uint32_t cleanupErrors() const { return __atomic_load_n(&cleanupErrors_, __ATOMIC_RELAXED); }
     RecoveryReport recover(CancelRecovery cancel = nullptr, void* context = nullptr) const;
     const char* name() const { return sealed_; }
     size_t length() const { return used_; }
 #ifdef PEBBLELOG_STORE_TEST
     int (*reserve)(int, off_t, off_t) = nullptr;
+    int (*syncFile)(int, bool oldSegment) = nullptr;
 #endif
 
 private:
@@ -32,6 +35,21 @@ private:
     bool mapWindow();
     bool unmap();
     bool sync();
+    bool createSegment(uint64_t first, uint64_t frame);
+    bool rotate();
+    bool sealFile(bool syncSize);
+    bool syncPending();
+    bool syncData(int fd, bool old);
+    void releasePending();
+    void cleanup();
+    struct Pending { int fd; uint64_t through; Pending* next; };
+    Pending* pending_ = nullptr;
+    Pending* lastPending_ = nullptr;
+    size_t pendingCount_ = 0;
+    uint64_t storageLimit_ = 0, pendingBytes_ = 0;
+    uint32_t retentionDays_ = 0;
+    bool cleanupDue_ = false;
+    uint32_t cleanupErrors_ = 0;
     int dir_ = -1, fd_ = -1;
     char process_[NAME_MAX + 1]{}, active_[128]{}, sealed_[128]{};
     size_t max_ = 0, used_ = 0, window_ = 0, base_ = 0, mapped_ = 0;

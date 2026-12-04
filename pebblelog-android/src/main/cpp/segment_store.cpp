@@ -1,4 +1,6 @@
 #include "segment_store.h"
+#include "retention.h"
+#include <stdlib.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <inttypes.h>
@@ -60,31 +62,24 @@ bool randomId(uint8_t (&id)[16]) {
 }  // namespace
 
 SegmentStore::~SegmentStore() {
+    releasePending();
     unmap();
     if (fd_ >= 0) ::close(fd_);
     if (dir_ >= 0) ::close(dir_);
 }
 
-bool SegmentStore::open(const char* root, const char* process, size_t maxBytes) {
+bool SegmentStore::open(const char* root, const char* process, size_t maxBytes, uint64_t storageLimit, uint32_t days) {
     const long page = sysconf(_SC_PAGESIZE);
-    if (dir_ >= 0 || !root || page <= 0 || maxBytes > INT32_MAX ||
+    if (dir_ >= 0 || !root || page <= 0 || maxBytes > INT32_MAX || storageLimit < maxBytes || !days ||
         maxBytes < format::kMaxHeader + format::kFrameHeader + format::kMaxPayload + format::kFrameTail) return false;
     window_ = ((format::kBatchTarget + page - 1) / page) * page;
     max_ = maxBytes;
     char processDir[NAME_MAX + 1];
     if (!processDirectory(process, processDir)) return false;
     memcpy(process_, process, strlen(process) + 1);
-    format::FileInfo file{};
-    file.pid = getpid();
-    file.firstSequence = file.firstFrame = 1;
-    timespec ts{};
-    if (clock_gettime(CLOCK_REALTIME, &ts) != 0 || !randomId(file.id)) return false;
-    file.createdMillis = static_cast<int64_t>(ts.tv_sec) * 1000 + ts.tv_nsec / 1000000;
-    file.process = reinterpret_cast<const uint8_t*>(process);
-    file.processSize = strlen(process);
-    uint8_t header[format::kMaxHeader];
-    const size_t n = format::encodeHeader(file, header, sizeof(header));
-    if (!n) return false;
+    storageLimit_ = storageLimit;
+    retentionDays_ = days;
+    cleanupDue_ = true;
     const int parent = ::open(root, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
     if (parent < 0) return false;
     const int app = directory(parent, "pebblelog");
@@ -93,6 +88,22 @@ bool SegmentStore::open(const char* root, const char* process, size_t maxBytes) 
     dir_ = directory(app, processDir);
     ::close(app);
     if (dir_ < 0) return false;
+    return createSegment(1, 1);
+}
+
+bool SegmentStore::createSegment(uint64_t first, uint64_t frame) {
+    format::FileInfo file{};
+    file.pid = getpid();
+    file.firstSequence = first;
+    file.firstFrame = frame;
+    timespec ts{};
+    if (clock_gettime(CLOCK_REALTIME, &ts) != 0 || !randomId(file.id)) return false;
+    file.createdMillis = static_cast<int64_t>(ts.tv_sec) * 1000 + ts.tv_nsec / 1000000;
+    file.process = reinterpret_cast<const uint8_t*>(process_);
+    file.processSize = strlen(process_);
+    uint8_t header[format::kMaxHeader];
+    const size_t n = format::encodeHeader(file, header, sizeof(header));
+    if (!n) return false;
     char stem[108];
     if (!segmentStem(file, stem, sizeof(stem))) return false;
     snprintf(active_, sizeof(active_), "%s.active", stem);
@@ -152,12 +163,83 @@ bool SegmentStore::append(const uint8_t* bytes, size_t n) {
     return true;
 }
 
+bool SegmentStore::syncData(int fd, bool old) {
+#ifdef PEBBLELOG_STORE_TEST
+    if (syncFile) return syncFile(fd, old) == 0;
+#endif
+    return fdatasync(fd) == 0;
+}
+
+bool SegmentStore::syncPending() {
+    uint64_t previous = 0;
+    for (Pending* p = pending_; p; p = p->next) {
+        if (p->through <= previous || !syncData(p->fd, true)) return false;
+        previous = p->through;
+    }
+    return true;
+}
+
+void SegmentStore::releasePending() {
+    while (pending_) {
+        auto* p = pending_;
+        pending_ = p->next;
+        ::close(p->fd);
+        free(p);
+    }
+    lastPending_ = nullptr;
+    pendingCount_ = 0;
+    pendingBytes_ = 0;
+}
+
+void SegmentStore::cleanup() {
+    if (!cleanupDue_) return;
+    timespec ts{};
+    if (clock_gettime(CLOCK_REALTIME, &ts) != 0) return;
+    const int64_t now = static_cast<int64_t>(ts.tv_sec) * 1000 + ts.tv_nsec / 1000000;
+    const auto result = pruneSegments(dir_, process_, storageLimit_, retentionDays_, now);
+    __atomic_fetch_add(&cleanupErrors_, result.errors, __ATOMIC_RELAXED);
+    cleanupDue_ = result.errors != 0 || result.remainingBytes > storageLimit_;
+}
+
 bool SegmentStore::sync() {
-    return (!map_ || msync(map_, mapped_, MS_SYNC) == 0) && fdatasync(fd_) == 0 && fsync(dir_) == 0;
+    if (!syncPending() || (map_ && msync(map_, mapped_, MS_SYNC) != 0) ||
+        !syncData(fd_, false) || fsync(dir_) != 0) return false;
+    releasePending();
+    cleanup();
+    return true;
+}
+
+bool SegmentStore::sealFile(bool syncSize) {
+    return unmap() && ftruncate(fd_, used_) == 0 && (!syncSize || syncData(fd_, false)) &&
+           publishSegment(dir_, fd_, active_, sealed_);
+}
+
+bool SegmentStore::rotate() {
+    // Bound the number of locked descriptors even if the host never requests a sync.
+    if (pending_ && (pendingCount_ == 8 || pendingBytes_ + used_ >= storageLimit_)) {
+        if (!syncPending() || fsync(dir_) != 0) return false;
+        releasePending();
+        cleanup();
+    }
+    auto* p = static_cast<Pending*>(calloc(1, sizeof(Pending)));
+    if (!p) return false;
+    if (!sealFile(false)) { free(p); return false; }
+    p->fd = fd_;
+    p->through = batch_.lastSealed();
+    if (lastPending_) lastPending_->next = p;
+    else pending_ = p;
+    lastPending_ = p;
+    ++pendingCount_;
+    pendingBytes_ += used_;
+    cleanupDue_ = true;
+    fd_ = -1;
+    used_ = base_ = 0;
+    return createSegment(batch_.firstInBatch(), batch_.frameNumber());
 }
 
 bool SegmentStore::putFrame(void* context, const uint8_t* p, size_t n) {
     auto& store = *static_cast<SegmentStore*>(context);
+    if (n > store.max_ - store.used_ && !store.rotate()) return false;
     // Publish the commit marker only after all preceding frame bytes were copied.
     return store.append(p, n - 4) && store.append(p + n - 4, 4);
 }
@@ -177,9 +259,7 @@ bool SegmentStore::flush(void* context, uint64_t target, bool synchronous) {
 
 bool SegmentStore::finish(void* context, uint64_t target) {
     auto& store = *static_cast<SegmentStore*>(context);
-    if (!flush(context, target, true) || !store.unmap() || ftruncate(store.fd_, store.used_) != 0 ||
-        fdatasync(store.fd_) != 0) return false;
-    return publishSegment(store.dir_, store.fd_, store.active_, store.sealed_);
+    return flush(context, target, true) && store.sealFile(true);
 }
 
 uint64_t SegmentStore::committed(void* context) {

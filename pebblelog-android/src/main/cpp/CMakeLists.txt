@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.22.1)
 project(pebblelog LANGUAGES CXX)
 
 add_library(pebblelog SHARED native_bridge.cpp native_smoke.cpp utf8.cpp writer_queue.cpp format.cpp
-    segment_store.cpp recovery.cpp engine.cpp segment_reader_jni.cpp)
+    segment_store.cpp recovery.cpp retention.cpp engine.cpp segment_reader_jni.cpp)
 option(PEBBLELOG_CONTRACT_TEST "Build the instrumentation capture queue" OFF)
 if(PEBBLELOG_CONTRACT_TEST)
     target_sources(pebblelog PRIVATE ../../contract/cpp/contract_receiver.cpp)

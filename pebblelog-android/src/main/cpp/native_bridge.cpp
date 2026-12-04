@@ -28,10 +28,10 @@ jint initialize(JNIEnv* env, jclass, jbyteArray config) {
 #endif
 }
 
-jboolean openStorage(JNIEnv* env, jclass, jstring path, jint maxFileBytes) {
+jboolean openStorage(JNIEnv* env, jclass, jstring path, jint maxFileBytes, jlong maxStorageBytes, jint retentionDays) {
     char root[PATH_MAX];
-    return maxFileBytes > 0 && readPath(env, path, root) &&
-           startEngine(root, static_cast<size_t>(maxFileBytes));
+    return maxFileBytes > 0 && maxStorageBytes >= maxFileBytes && retentionDays > 0 && readPath(env, path, root) &&
+           startEngine(root, static_cast<size_t>(maxFileBytes), static_cast<uint64_t>(maxStorageBytes), retentionDays);
 }
 
 uint64_t deadline(jlong millis) {
@@ -72,7 +72,7 @@ jint write(JNIEnv* env, jclass, jint priority, jstring tag, jstring message, jin
 
 jlongArray statistics(JNIEnv* env, jclass) {
     const auto s = engineStats();
-    jlong values[23] = {
+    jlong values[24] = {
         static_cast<jlong>(s.queue.accepted), static_cast<jlong>(s.queue.written),
         static_cast<jlong>(s.queue.committed), static_cast<jlong>(s.queue.synced),
         static_cast<jlong>(s.queue.queuedRecords), static_cast<jlong>(s.queue.queuedBytes),
@@ -81,14 +81,15 @@ jlongArray statistics(JNIEnv* env, jclass) {
         s.recovery.errors, s.recovery.finished
     };
     for (unsigned i = 0; i < 8; ++i) values[15 + i] = static_cast<jlong>(s.queue.fullByPriority[i]);
-    jlongArray array = env->NewLongArray(23);
-    if (array) env->SetLongArrayRegion(array, 0, 23, values);
+    values[23] = s.cleanupErrors;
+    jlongArray array = env->NewLongArray(24);
+    if (array) env->SetLongArrayRegion(array, 0, 24, values);
     return array;
 }
 
 const JNINativeMethod methods[] = {
     {"nativeInit", "([B)I", reinterpret_cast<void*>(initialize)},
-    {"nativeOpen", "(Ljava/lang/String;I)Z", reinterpret_cast<void*>(openStorage)},
+    {"nativeOpen", "(Ljava/lang/String;IJI)Z", reinterpret_cast<void*>(openStorage)},
     {"nativeFlush", "(ZJ)I", reinterpret_cast<void*>(flushStorage)},
     {"nativeStats", "()[J", reinterpret_cast<void*>(statistics)},
     {"nativeClose", "(J)I", reinterpret_cast<void*>(closeStorage)},
