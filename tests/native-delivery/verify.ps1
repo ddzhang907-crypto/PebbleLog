@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([Parameter(Mandatory)][string[]]$Serial, [switch]$Product, [switch]$Offline)
+param([Parameter(Mandatory)][string[]]$Serial, [switch]$Product, [switch]$Offline, [switch]$AllReportedAbis)
 
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -10,7 +10,8 @@ $adb = Join-Path $sdk 'platform-tools/adb.exe'
 $readelf = Join-Path $sdk 'ndk/29.0.14206865/toolchains/llvm/prebuilt/windows-x86_64/bin/llvm-readelf.exe'
 $zipalign = Join-Path $sdk 'build-tools/36.0.0/zipalign.exe'
 $gradle = Join-Path $root 'gradlew.bat'
-$slice = if ($Product) { 'V01-08' } else { 'V01-02' }
+if ($AllReportedAbis -and !$Product) { throw 'Select -Product for runtime ABI verification.' }
+$slice = if ($AllReportedAbis) { 'V01-12-host' } elseif ($Product) { 'V01-08' } else { 'V01-02' }
 $run = Join-Path $root ("artifacts/test-runs/$slice-" + (Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
 $null = New-Item -ItemType Directory -Path $run
 $abis = @('arm64-v8a', 'armeabi-v7a', 'x86_64')
@@ -76,12 +77,25 @@ function Test-Host([string]$Label, [string]$Mode, [string]$HostStl, [string[]]$E
     foreach ($s in $Serial) {
         $device = Join-Path $dir ($s -replace '[^a-zA-Z0-9_.-]', '_')
         $null = New-Item -ItemType Directory -Path $device
-        Invoke-Logged $adb @('-s',$s,'install','-r','-t',$apk) (Join-Path $device 'install.log')
-        $deviceLog = Join-Path $device 'device.log'
-        Invoke-Logged $adb @('-s',$s,'shell','am','instrument','-w','dev.pebblelog.delivery/.DeliveryRunner') $deviceLog
-        if (-not (Select-String -Quiet -LiteralPath $deviceLog -Pattern 'delivery=PASS') -or
-            -not (Select-String -Quiet -LiteralPath $deviceLog -Pattern 'INSTRUMENTATION_CODE: -1')) {
-            throw "Mixed host call failed. See $deviceLog"
+        $choices = @('default')
+        if ($AllReportedAbis) {
+            $declared = (& $adb -s $s shell getprop ro.product.cpu.abilist).Trim().Split(',')
+            $choices = @($declared | Where-Object { $_ -in $abis })
+            if (!$choices.Count) { throw "No supported product ABI on $s" }
+            [array]::Reverse($choices)
+        }
+        foreach ($choice in $choices) {
+            $override = @()
+            $suffix = ''
+            if ($choice -ne 'default') { $override = @('--abi',$choice); $suffix = "-$choice" }
+            Invoke-Logged $adb (@('-s',$s,'install','-r','-t') + $override + @($apk)) (Join-Path $device "install$suffix.log")
+            $deviceLog = Join-Path $device "device$suffix.log"
+            Invoke-Logged $adb (@('-s',$s,'shell','am','instrument','-w') + $override + @('dev.pebblelog.delivery/.DeliveryRunner')) $deviceLog
+            if (-not (Select-String -Quiet -LiteralPath $deviceLog -Pattern 'delivery=PASS') -or
+                -not (Select-String -Quiet -LiteralPath $deviceLog -Pattern 'INSTRUMENTATION_CODE: -1') -or
+                ($AllReportedAbis -and !(Select-String -Quiet -SimpleMatch -LiteralPath $deviceLog -Pattern "productAbi=C++17/$choice"))) {
+                throw "Mixed host call failed. See $deviceLog"
+            }
         }
     }
     $misaligned = @($libraries.Keys | Where-Object { -not $libraries[$_].aligned16k })

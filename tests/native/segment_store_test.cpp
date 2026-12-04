@@ -92,10 +92,59 @@ void one(bool fail) {
     CHECK(unlink(path.c_str()) == 0 && rmdir(dir.c_str()) == 0);
     CHECK(rmdir((std::string(root) + "/pebblelog").c_str()) == 0 && rmdir(root) == 0);
 }
+void writeInterchange(const char* root) {
+    SegmentStore store;
+    CHECK(store.open(root, "roundtrip", 350 * 1024));
+    WriterQueue queue;
+    CHECK(queue.start({8,1024 * 1024,0,0,1}, store.sink()));
+    const uint8_t tag[] = "page";
+    const uint8_t small[] = {'A', 0, 'B'};
+    std::vector<uint8_t> large(200 * 1024, 'x');
+    for (int i = 1; i <= 4; ++i) {
+        const bool big = i == 2 || i == 3;
+        const RecordView r{0, sysconf(_SC_PAGESIZE), static_cast<uint64_t>(9000 + i),
+            getpid(), gettid(), 4, 2, 0, tag, 4, big ? large.data() : small, big ? large.size() : sizeof(small)};
+        CHECK(queue.offer(r) == kAccepted);
+    }
+    CHECK(queue.flush(true, deadline()) == FlushResult::Completed && queue.stats().synced == 4);
+    CHECK(queue.close(deadline()) == FlushResult::Completed);
+}
+
+struct Interchange { long sourcePage; unsigned seen = 0; };
+bool compare(void* context, const RecordView& r) {
+    auto& check = *static_cast<Interchange*>(context);
+    CHECK(r.sequence >= 1 && r.sequence <= 4 && r.wallMillis == check.sourcePage);
+    const unsigned bit = 1U << (r.sequence - 1);
+    CHECK(!(check.seen & bit) && r.elapsedNanos == 9000 + r.sequence);
+    check.seen |= bit;
+    CHECK(r.pid > 0 && r.tid > 0 && r.tagSize == 4 && !memcmp(r.tag, "page", 4));
+    CHECK(r.priority == 4 && r.source == 2 && !r.flags);
+    if (r.sequence == 2 || r.sequence == 3) {
+        CHECK(r.messageSize == 200 * 1024);
+        for (size_t i = 0; i < r.messageSize; ++i) CHECK(r.message[i] == 'x');
+    } else CHECK(r.messageSize == 3 && !memcmp(r.message, "A\0B", 3));
+    return true;
+}
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
     alarm(40);
+    if (argc == 3 && !strcmp(argv[1], "--write-pages")) {
+        writeInterchange(argv[2]);
+        return 0;
+    }
+    if (argc == 5 && !strcmp(argv[1], "--read-pages")) {
+        Interchange state{atol(argv[2])};
+        for (int i = 3; i < argc; ++i) {
+            ReadRange range;
+            CHECK(!strcmp(readSealedSegment(argv[i], compare, &state, &range), "complete"));
+            CHECK(range.length == range.verified && range.length > 200 * 1024);
+        }
+        CHECK(state.seen == 15);
+        std::printf("PASS source_page=%ld reader_page=%ld files=2 records=4\n", state.sourcePage, sysconf(_SC_PAGESIZE));
+        return 0;
+    }
+    CHECK(argc == 1);
     one(false);
     one(true);
     std::puts("PASS mmap: app-private mode, worker-only growth, across windows, reopen, ENOSPC prefix, descriptor balance");

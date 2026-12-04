@@ -38,6 +38,7 @@ public final class DeliveryRunner extends Instrumentation {
         try {
             System.loadLibrary("pebblelog");
             System.loadLibrary("hostprobe");
+            result.putString("productAbi", dev.pebblelog.internal.NativeSmoke.buildInfo());
             check(status() == LogResult.NOT_READY, "C before init");
             String tag = "external-" + SystemClock.elapsedRealtimeNanos();
             PebbleLog.Config config = new PebbleLog.Config.Builder().setMinLevel(Log.DEBUG)

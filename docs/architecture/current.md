@@ -101,6 +101,6 @@ Logcat 镜像默认开启，可通过 `setLogcatEnabled(false)` 关闭。不开�
 | APK ZIP 对齐 | PASS | Debug、Release 中的三个库均未压缩，ZIP 数据起点均为 16 KB 的倍数。两个最终 APK 均通过 Build Tools 36.0.0 的 `zipalign -c -P 16 -v 4` |
 | 4 KB 真机 | PASS | Android 14 / API 34 的 32 位 ARM 设备上，`getconf PAGE_SIZE` 与 JNI 均返回 4096。Debug 和 R8 Release 均成功注册、加载并返回预期结果，两条 Debug Instrumentation 断言用例通过 |
 | 4 KB / 16 KB 模拟器 | PASS | 同一套 Debug、R8 Release APK 在 API 34 和 API 35 的 x86_64 AVD 上成功加载。`getconf PAGE_SIZE` 和 JNI 分别得到 4096、16384，两端 Kotlin 运算均返回 −5，Java 运算均返回 2147483648。两端各通过三条 Debug 仪器用例。补验证据编号 `H2-pages`。 |
-| mmap 运行测试 | 部分通过 | V01-05 已在两种页大小上验证写入、同步、封存重开、跨窗口和扩展失败。V01-06、V01-09 已验证强杀恢复与轮转，跨页环境互读列入 V01-12。 |
+| mmap 双页运行测试 | PASS（模拟器） | V01-05 已在两种页大小上验证写入、同步、封存重开、跨窗口和扩展失败。V01-06、V01-09 已验证强杀恢复与轮转，V01-12 在 4 KB、16 KB AVD 上各新写两个轮转段并双向交换，接收端四条记录的完整字节和元数据均吻合。 |
 
 本次运行编号为 `H2-02-20261204-145511`。复验步骤见[测试策略](../testing/strategy.md)。
