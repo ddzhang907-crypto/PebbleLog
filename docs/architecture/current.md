@@ -30,7 +30,7 @@ Smoke 仅依赖 JNI 和系统 C 接口，CMake 使用 `ANDROID_STL=none` 且关�
 
 只有 `contract` 构建把同一写入路径连接到内存测试队列。JNI 按长度转换 Tag 和正文，保留内嵌 NUL，用 U+FFFD 替换孤立代理项并标记，正文超过 256 KiB 时按完整字符截断。队列在同一把锁内接管字节并分配序号，设备测试按序取出记录核对。Sample 默认测试普通 Debug，使用 `-PpebblelogContractTests` 选择契约测试。两种变体均可用 Wrapper 的 `tasks --all` 查询。[转换实现](../../pebblelog-android/src/main/cpp/utf8.cpp) · [契约测试](../../pebblelog-sample/src/androidTestContract/kotlin/dev/pebblelog/sample/IngressContractTest.kt)
 
-在实测页大小为 4096 的 API 34 真机上，普通 Debug 通过 3 项设备测试，`contract` 通过 9 项，冷进程并发初始化另作独立复验。R8 Release 的 Java 与 Kotlin 调用均得到 `UNAVAILABLE`。缺少共享库、混用旧注册表和缺少写入方法分别触发了可识别的链接失败。三个 ABI 的产物通过 ELF 与 APK ZIP 对齐检查。16 KB 设备运行仍为 BLOCKED。证据编号为 `V01-01-20261204-172546`。
+在实测页大小为 4096 的 API 34 真机上，普通 Debug 通过 3 项设备测试，`contract` 通过 9 项，冷进程并发初始化另作独立复验。R8 Release 的 Java 与 Kotlin 调用均得到 `UNAVAILABLE`。缺少共享库、混用旧注册表和缺少写入方法分别触发了可识别的链接失败。三个 ABI 的产物通过 ELF 与 APK ZIP 对齐检查。该轮 16 KB 设备运行记录为空，后续工程复验见下表。证据编号为 `V01-01-20261204-172546`。
 
 ## H2-02 实测覆盖
 
@@ -39,7 +39,7 @@ Smoke 仅依赖 JNI 和系统 C 接口，CMake 使用 `ANDROID_STL=none` 且关�
 | Debug / Release AAR 和 Sample APK | PASS | 四份产物均包含 `arm64-v8a`、`armeabi-v7a`、`x86_64` 的 `libpebblelog.so`。全部 12 个库条目的 `PT_LOAD` 对齐值均为 `0x4000`，动态依赖为系统 `libc.so`、`libm.so`、`libdl.so` |
 | APK ZIP 对齐 | PASS | Debug、Release 中的三个库均未压缩，ZIP 数据起点均为 16 KB 的倍数。两个最终 APK 均通过 Build Tools 36.0.0 的 `zipalign -c -P 16 -v 4` |
 | 4 KB 真机 | PASS | Android 14 / API 34 的 32 位 ARM 设备上，`getconf PAGE_SIZE` 与 JNI 均返回 4096。Debug 和 R8 Release 均成功注册、加载并返回预期结果，两条 Debug Instrumentation 断言用例通过 |
-| 16 KB 设备 | BLOCKED | 本次没有 16 KB 真机或 AVD。64 位 ARM 和 x86_64 本次覆盖到产物检查，两者均无设备运行记录 |
+| 4 KB / 16 KB 模拟器 | PASS | 同一套 Debug、R8 Release APK 在 API 34 和 API 35 的 x86_64 AVD 上成功加载。`getconf PAGE_SIZE` 和 JNI 分别得到 4096、16384，两端 Kotlin 运算均返回 −5，Java 运算均返回 2147483648。两端各通过三条 Debug 仪器用例。补验证据编号 `H2-pages`。 |
 | mmap 运行测试 | SKIPPED | 待存储引擎实现后，在 4 KB 和 16 KB 设备执行写入、轮转及恢复测试 |
 
 本次运行编号为 `H2-02-20261204-145511`。复验步骤见[测试策略](../testing/strategy.md)。

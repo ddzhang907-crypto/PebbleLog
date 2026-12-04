@@ -60,10 +60,10 @@ Do not implement scripts until the actual project structure and build tasks exis
 Tasks:
 
 - [x] H2-01 确定 Android 工具链、最低 API 23、Groovy DSL 和三个目标 ABI，制定多电脑恢复步骤及 4 KB / 16 KB 页验收规范。[开发环境](../engineering/DEVELOPMENT_ENVIRONMENT.md) · [ADR-0002](../adr/0002-android-build-baseline-and-page-size.md)
-- [ ] H2-02 建立 Android 工程并验证双页大小设备上的 JNI 加载。[当前架构与实测覆盖](../architecture/current.md)
+- [x] H2-02 建立 Android 工程并验证双页大小设备上的 JNI 加载。[当前架构与实测覆盖](../architecture/current.md)
   - [x] Gradle Wrapper、Kotlin Library、Sample 与 C++17 JNI Smoke 已落地，Debug/Release AAR 和 APK 构建通过。按批准的 API 37.0 编译，minSdk 23、targetSdk 37。
   - [x] Java/Kotlin 字节码、静态 JNI 签名、三个 ABI 的 ELF 与最终 APK ZIP 对齐均已核实。4 KB 真机通过 Debug、R8 Release 和两条 Instrumentation 用例。
-  - [ ] 在实测 `getconf PAGE_SIZE` 为 16384 的设备上运行相同构建，留存 JNI 加载和运算结果。当前状态为 `BLOCKED`。
+  - [x] 在 API 35 的 16 KB AVD 和 API 34 的 4 KB AVD 安装同一套 Debug、R8 Release 产物。实测页大小、JNI 加载、运算及 Debug 设备用例均已通过。
 - [ ] H2-03 创建 `scripts/doctor.ps1`，核对指定版本、SDK 组件、ADB 设备和实际页大小，报告缺项。
 - [ ] H2-04 创建 `scripts/run-sample.ps1`，按设备序列号安装、启动 Sample，保留运行结果和 Logcat。
 - [ ] H2-05 创建 `scripts/verify.ps1` 和 `scripts/collect-evidence.ps1`，从工程发现真实任务，支持 fast/device/full，将构建、测试和设备证据归档到 `artifacts/test-runs/<run-id>/`。
@@ -102,7 +102,7 @@ Only after local scripts are stable:
 
 | 任务 | 验证对象与边界 |
 |---|---|
-| H2-02 工程 Smoke | `38a44e8` 已交付 Wrapper、Library、Sample、CMake 与 `NativeSmoke`。构建、三 ABI 产物对齐及 4 KB 设备均有证据。H2-02 尚缺 16 KB 设备上的同一 Smoke 运行，状态为 BLOCKED。[当前架构](../architecture/current.md) |
+| H2-02 工程 Smoke | `38a44e8` 已交付 Wrapper、Library、Sample、CMake 与 `NativeSmoke`。构建、三 ABI 产物对齐及 4 KB 设备均有证据。4 KB、16 KB 模拟器已运行同一 Smoke 构建。[当前架构](../architecture/current.md) |
 | V01-01 产品 JVM/JNI 契约 | 在已有模块中验证新的 `PebbleLog.init`、`Log.d`、产品 `NativeBridge` 及接收结果。直接复用工程和 Smoke 基线，三项已有 Smoke 方法不重复实现。 |
 | V01-02 Native 交付评估 | 在已有 AAR 基础上引入含其他独立 Native 库的测试宿主，收集运行库共存和包消费证据。H2-02 的单库加载不能替代该项评估。 |
 
@@ -151,4 +151,4 @@ V01-05 是首个产品垂直切片的验收点。此前的 JNI 测试接收端�
 | [ ] V01-13　压力、性能和包体积基线 | V01-09 至 11，固定设备、版本、消息长度与配置 | 执行单线程和多线程各 100,000 条、持续并发 5–10 分钟，核对接收、写入、丢弃、恢复数量。记录 p50/p95/p99、Writer 吞吐、CPU、JVM/Native 内存、队列峰值、文件和 flush 耗时。同条件比较系统 Logcat、Xlog、Logan，记录对照实际可用性。用同一 Release 宿主测接入前后 APK 及逐 ABI 增量。 |
 | [ ] V01-14　接入文档与 v0.1 验收 | V01-12、13 的证据与阻塞清单齐备 | 复验 JVM 与 C 接入、接收码表、保留/Flush 语义、格式、导出缺口、兼容性和性能报告。隐私说明列明宿主对输入负责及文件、Logcat、导出可能含原文。按 PRD 第 11.5 节给出 PASS / FAIL / BLOCKED / SKIPPED，缺少双页运行或恢复证据时保留未完成。发布坐标和许可证由负责人另行确认。 |
 
-H2-02 归档的是 Smoke 证据。16 KB 设备尚无运行记录，H2-03 至 05 仍是独立的 Harness 任务。主机格式、队列和其他不依赖设备的测试可先开展。各产品切片从实际工程发现构建任务，用 `verify-android` 留存命令、输入、产物和结果至 `artifacts/test-runs/<run-id>/`，用 `architecture-sync` 同步已经落地的结构，再用 `prepare-commit` 准备独立候选。[当前实现与实测](../architecture/current.md) · [测试策略](../testing/strategy.md) · [Harness 工作流](../engineering/AI_HARNESS.md)
+H2-02 归档的是 Smoke 证据。双页模拟器的工程加载已覆盖，H2-03 至 05 仍是独立的 Harness 任务。主机格式、队列和其他不依赖设备的测试可先开展。各产品切片从实际工程发现构建任务，用 `verify-android` 留存命令、输入、产物和结果至 `artifacts/test-runs/<run-id>/`，用 `architecture-sync` 同步已经落地的结构，再用 `prepare-commit` 准备独立候选。[当前实现与实测](../architecture/current.md) · [测试策略](../testing/strategy.md) · [Harness 工作流](../engineering/AI_HARNESS.md)
