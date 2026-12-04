@@ -1,0 +1,45 @@
+# =========================
+# IDE and OS
+# =========================
+.DS_Store
+Thumbs.db
+*.iml
+
+# Android Studio personal state
+.idea/
+
+# =========================
+# Android / Gradle
+# =========================
+.gradle/
+**/build/
+local.properties
+.cxx/
+.externalNativeBuild/
+captures/
+
+# =========================
+# Local environment / secrets
+# =========================
+.env
+.env.local
+.env.*.local
+
+*.jks
+*.keystore
+
+# =========================
+# Harness local artifacts
+# =========================
+/artifacts/
+
+# =========================
+# Intentionally tracked
+# =========================
+# AGENTS.md
+# .agents/
+# .ruler/
+# gradle/wrapper/
+# gradle/libs.versions.toml
+# gradle.properties
+# .editorconfig

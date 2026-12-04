@@ -1,0 +1,22 @@
+# PebbleLog Ruler configuration.
+# Source rules: .ruler/AGENTS.md and other project rule Markdown files.
+# Source Skills: .ruler/skills/*/SKILL.md.
+# Generated Codex files are committed so a fresh clone/worktree has them.
+
+default_agents = ["codex"]
+
+[gitignore]
+# Keep generated AGENTS.md and .agents/skills/ tracked in Git.
+enabled = false
+
+[skills]
+# Ruler Skills propagation is experimental; validate generated output after upgrades.
+enabled = true
+
+[mcp]
+# No MCP servers are required for the initial local Harness.
+enabled = false
+
+[agents.codex]
+enabled = true
+output_path = "AGENTS.md"

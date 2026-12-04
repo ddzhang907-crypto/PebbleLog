@@ -1,0 +1,96 @@
+# PebbleLog Implementation Plan
+
+> Status: Initial Harness bootstrap\
+> This plan is intentionally incremental. Do not implement all phases in one task.
+
+## H0 — Repository and Ruler Bootstrap
+
+**Goal:** Make the empty repository ready for Codex-guided development.
+
+Tasks:
+
+- [ ] Add `.ruler/AGENTS.md`.
+- [ ] Add `.ruler/ruler.toml`.
+- [ ] Add the four source Skills under `.ruler/skills/`.
+- [ ] Add `docs/engineering/AI_HARNESS.md`.
+- [ ] Add current-architecture placeholder.
+- [ ] Add ADR and testing conventions.
+- [ ] Install/use the pinned Ruler version.
+- [ ] Run Ruler dry-run and inspect planned output.
+- [ ] Apply Ruler for Codex.
+- [ ] Verify root `AGENTS.md` and all four `.agents/skills/*/SKILL.md`.
+- [ ] Run Ruler a second time and check for unexpected drift.
+- [ ] Review Git diff and prepare one Harness bootstrap commit.
+
+**Acceptance:**
+
+- Codex reads the generated root `AGENTS.md`.
+- Codex discovers the four Skills.
+- Generated files are tracked by Git.
+- Existing README is preserved.
+- No Android product module has been created prematurely.
+
+## H1 — Validate the Human-in-the-Loop Workflow
+
+**Goal:** Prove the task lifecycle before building the Android SDK.
+
+Tasks:
+
+- [ ] Ask Codex to inspect the repository and summarize its current state.
+- [ ] Ask Codex to prepare a small documentation-only task plan.
+- [ ] Verify that it checks Git status before edits.
+- [ ] Verify that it reports documentation impact.
+- [ ] Verify that `prepare-commit` stages only explicit task files.
+- [ ] Verify that it waits for explicit approval before `git commit`.
+
+**Acceptance:**
+
+A task can move from READY through REVIEW_READY and COMMIT_PREPARED without an unapproved commit.
+
+## H2 — Android Build and Device Environment
+
+**Goal:** Establish a reproducible Android/NDK test environment.
+
+Do not implement scripts until the actual project structure and build tasks exist.
+
+Tasks:
+
+- [ ] Create Android Library and Sample project in a separate approved task.
+- [ ] Establish Gradle Wrapper, AGP, JDK, SDK, NDK and CMake versions.
+- [ ] Identify available ABI targets.
+- [ ] Create `scripts/doctor.ps1`.
+- [ ] Create `scripts/verify.ps1` with fast/device/full levels.
+- [ ] Define test report output under `artifacts/test-runs/`.
+- [ ] Create sample install/run and evidence collection scripts.
+
+## H3 — Architecture Documentation Loop
+
+**Goal:** Validate that current architecture docs evolve with implementation, not with every line change.
+
+Tasks:
+
+- [ ] Implement the first real module.
+- [ ] Update `docs/architecture/current.md` in the same task.
+- [ ] Add/update a Mermaid diagram only if the implemented structure warrants it.
+- [ ] Add an ADR only for an approved consequential decision.
+- [ ] Test a local bug fix that should produce `Documentation impact: NONE`.
+
+## H4 — Optional CI
+
+**Goal:** Reuse proven local checks in CI.
+
+Only after local scripts are stable:
+
+- [ ] Add Ruler generated-file drift check.
+- [ ] Add Android build/test workflow.
+- [ ] Add artifact upload for test reports.
+- [ ] Keep secrets and signing credentials out of the repository.
+- [ ] Do not add automatic release/publish.
+
+## Product Development
+
+After H0/H1, use the product roadmap in:
+
+`docs/product/PRD_Architecture_Baseline_v1.0.md`
+
+Start with the v0.1 vertical slice. Do not implement v0.2+ features until the current phase is accepted.

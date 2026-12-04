@@ -1,0 +1,88 @@
+# Architecture Decision Records
+
+ADRs record consequential technical decisions, their context and trade-offs.
+
+Create an ADR when a decision materially affects one or more of:
+
+- Public Java API or C ABI/JNI contract.
+- Module boundaries or dependency direction.
+- Threading/concurrency model.
+- mmap file format, commit protocol or recovery.
+- Compression or cryptographic design.
+- Key management.
+- Android permission/platform strategy.
+- Compatibility or migration guarantees.
+
+Do not create ADRs for ordinary implementation details.
+
+## Naming
+
+Use a monotonically increasing number and concise kebab-case title:
+
+```text
+0001-native-writer-thread.md
+0002-mmap-frame-format.md
+```
+
+## Status
+
+- `Proposed`: awaiting review.
+- `Accepted`: approved and current.
+- `Superseded`: replaced by a later ADR.
+- `Rejected`: considered but not selected.
+
+## Template
+
+Copy the following into a new ADR file:
+
+```markdown
+# ADR-NNNN: <Decision title>
+
+- Status: Proposed
+- Date: YYYY-MM-DD
+- Owners: PebbleLog maintainers
+
+## Context
+
+What problem or constraint requires a decision?
+
+## Decision Drivers
+
+- ...
+
+## Options Considered
+
+### Option A
+
+Advantages:
+Disadvantages:
+
+### Option B
+
+Advantages:
+Disadvantages:
+
+## Decision
+
+What was selected? Be precise.
+
+## Consequences
+
+### Positive
+
+- ...
+
+### Negative / Trade-offs
+
+- ...
+
+## Verification / Migration
+
+How will the decision be validated? Is migration required?
+
+## References
+
+- ...
+```
+
+An ADR is not accepted merely because an Agent wrote it. L2 decisions require explicit owner approval.

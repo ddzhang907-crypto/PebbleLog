@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "paths": [
+    "architecture-sync",
+    "implement-slice",
+    "prepare-commit",
+    "verify-android"
+  ]
+}
