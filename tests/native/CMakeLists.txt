@@ -4,6 +4,11 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(engine "${CMAKE_CURRENT_SOURCE_DIR}/../../pebblelog-android/src/main/cpp")
 
+enable_testing()
+add_executable(format_test format_test.cpp "${engine}/format.cpp")
+target_include_directories(format_test PRIVATE "${engine}")
+add_test(NAME format_v1 COMMAND format_test "${CMAKE_CURRENT_SOURCE_DIR}/../fixtures/v1.pblog")
+
 if(UNIX OR ANDROID)
     find_package(Threads REQUIRED)
     add_executable(writer_queue_test writer_queue_test.cpp "${engine}/writer_queue.cpp")

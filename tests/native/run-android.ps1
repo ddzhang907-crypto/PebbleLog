@@ -9,7 +9,7 @@ $toolchain = Join-Path $env:ANDROID_HOME 'ndk/29.0.14206865/build/cmake/android.
 $adb = Join-Path $env:ANDROID_HOME 'platform-tools/adb.exe'
 $evidence = Join-Path $root ('artifacts/test-runs/native-' + (Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
 $null = New-Item -ItemType Directory -Path $evidence
-$targets = @('writer_queue_test')
+$targets = @('writer_queue_test', 'format_test')
 
 function Invoke-Checked([string]$Program, [string[]]$Arguments) {
     & $Program @Arguments
@@ -30,7 +30,13 @@ foreach ($device in $Serial) {
         $remote = "/data/local/tmp/pebblelog-$target"
         Invoke-Checked $adb @('-s', $device, 'push', (Join-Path $build $target), $remote)
         Invoke-Checked $adb @('-s', $device, 'shell', 'chmod', '700', $remote)
-        Invoke-Checked $adb @('-s', $device, 'shell', $remote) |
+        $testArgs = @('-s', $device, 'shell', $remote)
+        if ($target -eq 'format_test') {
+            $fixture = '/data/local/tmp/pebblelog-v1.pblog'
+            Invoke-Checked $adb @('-s', $device, 'push', (Join-Path $root 'tests/fixtures/v1.pblog'), $fixture)
+            $testArgs += $fixture
+        }
+        Invoke-Checked $adb $testArgs |
             Tee-Object -FilePath (Join-Path $evidence "$device-$abi-$page-$target.log")
     }
 }

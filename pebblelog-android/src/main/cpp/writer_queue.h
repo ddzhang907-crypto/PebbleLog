@@ -1,26 +1,12 @@
 #pragma once
 
 #include "write_result.h"
+#include "record.h"
 #include <pthread.h>
 #include <stddef.h>
 #include <stdint.h>
 
 namespace pebblelog {
-
-struct RecordView {
-    uint64_t sequence;
-    int64_t wallMillis;
-    uint64_t elapsedNanos;
-    int32_t pid;
-    int32_t tid;
-    uint8_t priority;
-    uint8_t source;
-    uint16_t flags;
-    const uint8_t* tag;
-    size_t tagSize;
-    const uint8_t* message;
-    size_t messageSize;
-};
 
 struct QueueLimits {
     size_t records, bytes, reservedRecords, reservedBytes, controls;

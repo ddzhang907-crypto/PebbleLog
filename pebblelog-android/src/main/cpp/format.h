@@ -1,0 +1,56 @@
+#pragma once
+#include "record.h"
+
+namespace pebblelog::format {
+
+constexpr size_t kBatchTarget = 65536;
+constexpr size_t kMaxHeader = 68 + UINT8_MAX;
+constexpr size_t kFrameHeader = 40, kFrameTail = 8, kRecordHeader = 52;
+constexpr size_t kMaxPayload = kRecordHeader + kMaxTagBytes + kMaxMessageBytes;
+
+struct FileInfo {
+    uint8_t id[16];
+    int32_t pid;
+    int64_t createdMillis;
+    uint64_t firstSequence, firstFrame;
+    const uint8_t* process;
+    size_t processSize;
+};
+
+enum class ScanResult {
+    Complete, EmptyTail, Pending, Truncated, UnknownVersion, InvalidHeader,
+    InvalidFrame, InvalidRecord, BadChecksum, BadCommit, BadSequence, VisitorFailed
+};
+const char* label(ScanResult result);
+uint32_t crc32c(const uint8_t* bytes, size_t size);
+bool validUtf8(const uint8_t* bytes, size_t size);
+size_t utf8Prefix(const uint8_t* bytes, size_t size, size_t limit);
+size_t encodeHeader(const FileInfo& file, uint8_t* output, size_t capacity);
+ScanResult decodeHeader(const uint8_t* data, size_t size, FileInfo& file, size_t& length);
+
+using AcceptFrame = bool (*)(void*, const uint8_t*, size_t);
+using VisitRecord = bool (*)(void*, const RecordView&);
+class FrameBatch {
+public:
+    FrameBatch() = default;
+    ~FrameBatch();
+    FrameBatch(const FrameBatch&) = delete;
+    FrameBatch& operator=(const FrameBatch&) = delete;
+    bool add(const RecordView& input, AcceptFrame accept, void* context);
+    bool seal(AcceptFrame accept, void* context);
+private:
+    uint8_t* bytes_ = nullptr;
+    size_t capacity_ = 0, payload_ = 0;
+    uint32_t count_ = 0;
+    uint64_t frame_ = 1, first_ = 0, last_ = 0;
+};
+
+// Reuse only with the same immutable byte range. Offset always ends at a verified boundary.
+struct Cursor {
+    size_t offset = 0, verifiedZeros = 0;
+    uint64_t nextSequence = 0, nextFrame = 0;
+};
+ScanResult scan(const uint8_t* data, size_t size, Cursor& cursor, size_t byteBudget,
+                VisitRecord visit = nullptr, void* context = nullptr);
+
+}  // namespace pebblelog::format
