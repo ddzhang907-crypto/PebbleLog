@@ -6,4 +6,6 @@ Android 只公开设置函数。宿主启用前须确认本进程的单一槽位
 
 回调复制最多 128 字节标签、8192 字节正文，识别 JNI 修改版 UTF-8。超界或损坏的标签放弃采集。来源 3 经相同级别规则和队列写入，回调尝试获取锁一次，遇到竞争或队列满即放弃副本。线程标记识别 SDK 自身的镜像。加密配置保护 SDK 私有副本，源应用本来发送至系统 Logcat 的内容仍对平台可见。
 
+通过 `LogcatHook.getStatistics()` 读取当前进程累计的 accepted、filtered、dropped、skipped、invalid、truncated。truncated 是已入队条目的子集。关闭和重新打开均保留计数。采样计数期间其他线程可以继续写入。
+
 可选方案包括仅集成显式 Java/C 门面，适合须保留已有定制 Logger 的宿主。公开接口不能读取或链接未知的既有回调。代码和测试使用 NDK 公布的接口。[Android NDK Logging](https://developer.android.com/ndk/reference/group/logging)

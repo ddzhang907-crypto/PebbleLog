@@ -7,6 +7,15 @@ import dev.pebblelog.internal.NativeBridge
 object LogcatHook {
     enum class Status { DISABLED, INSTALLED, UNSUPPORTED, UNAVAILABLE }
 
+    data class Statistics(val accepted: Long, val filtered: Long, val dropped: Long,
+                          val skipped: Long, val invalid: Long, val truncated: Long)
+
+    /** Process-lifetime counts. Dropped includes a busy or unavailable private writer. */
+    @JvmStatic fun getStatistics(): Statistics? = try {
+        val v = NativeBridge.nativeHookStats()
+        Statistics(v[0], v[1], v[2], v[3], v[4], v[5])
+    } catch (_: LinkageError) { null }
+
     @Volatile private var status = Status.DISABLED
     private var authorized = false
 

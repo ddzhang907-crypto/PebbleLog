@@ -12,6 +12,10 @@ using Setter = void (*)(__android_logger_function);
 __android_logger_function platformLogger = nullptr;
 bool enabled = false;
 thread_local bool inCallback = false;
+enum Bucket { Accepted, Filtered, Dropped, Skipped, Invalid, Truncated };
+uint64_t counters[6]{};
+
+void count(Bucket bucket) { __atomic_fetch_add(&counters[bucket], uint64_t{1}, __ATOMIC_RELAXED); }
 
 // Android Java Log can supply JNI modified UTF-8, including encoded NUL and surrogate pairs.
 size_t copyText(const char* text, uint8_t* out, size_t limit, uint16_t& flags) {
@@ -62,9 +66,13 @@ size_t copyText(const char* text, uint8_t* out, size_t limit, uint16_t& flags) {
 void receive(const __android_log_message* item) {
     const auto forward = __atomic_load_n(&platformLogger, __ATOMIC_ACQUIRE);
     forward(item);
-    if (!__atomic_load_n(&enabled, __ATOMIC_ACQUIRE) || inCallback || inLogcatMirror()) return;
+    if (!__atomic_load_n(&enabled, __ATOMIC_ACQUIRE)) return;
+    if (inCallback || inLogcatMirror()) { count(Skipped); return; }
     if (item->struct_size < sizeof(*item) || !item->tag || !item->message ||
-        item->priority < ANDROID_LOG_VERBOSE || item->priority > ANDROID_LOG_FATAL) return;
+        item->priority < ANDROID_LOG_VERBOSE || item->priority > ANDROID_LOG_FATAL) {
+        count(Invalid);
+        return;
+    }
     inCallback = true;
     uint8_t tag[128], message[8192];
     uint16_t flags = 0;
@@ -72,11 +80,20 @@ void receive(const __android_log_message* item) {
     // Truncated or malformed tags cannot safely match exact host rules.
     if (label && flags == 0) {
         const size_t size = copyText(item->message, message, sizeof(message), flags);
-        writeCaptured(item->priority, 3, flags, tag, label, message, size);
-    }
+        const int result = writeCaptured(item->priority, 3, flags, tag, label, message, size);
+        if (result == kAccepted) {
+            count(Accepted);
+            if (flags & kTruncated) count(Truncated);
+        } else if (result == kFiltered) count(Filtered);
+        else count(Dropped);
+    } else count(Invalid);
     inCallback = false;
 }
 }  // namespace
+
+void hookStats(uint64_t (&values)[6]) {
+    for (size_t i = 0; i < 6; ++i) values[i] = __atomic_load_n(&counters[i], __ATOMIC_RELAXED);
+}
 
 // Kotlin serializes lifecycle changes. The default forwarder stays valid until process exit.
 bool setHookEnabled(bool value) {

@@ -11,6 +11,7 @@ import uuid
 ROOT = Path(__file__).resolve().parents[2]
 PACKAGE = "dev.pebblelog.validation.crypto"
 SUITES = {
+    "hook-stats": ("HookRunner", "hook", ("metrics",)),
     "hook": ("HookRunner", "hook", ("capture",)),
     "keys": ("KeyRunner", "keys", ("create", "read")),
     "frames": ("CryptoRunner", "frames", ("create", "read")),
@@ -81,6 +82,11 @@ def main():
                 rows = json.loads(metrics[1])
                 assert len(rows) == 4 and all(row["records"] == 12000 for row in rows)
                 (folder / f"{serial}-metrics.json").write_text(json.dumps(rows, indent=2), encoding="utf-8")
+        if args.suite == "hook-stats":
+            lines = device("logcat", "-d", "-s", "PebbleHook:I")
+            for index in range(12):
+                marker = folder.name + "/pressure/" + str(index)
+                assert sum(line.endswith(marker) for line in lines.splitlines()) == 1, marker
         if args.suite == "hook":
             lines = device("logcat", "-d", "-s", "PebbleHook:I")
             for marker in ("/off", "/java-", "/ndk", "/sdk", "/c", "/disabled"):

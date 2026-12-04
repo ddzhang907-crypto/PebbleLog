@@ -11,17 +11,19 @@ import java.util.concurrent.TimeUnit
 import org.json.JSONObject
 
 class HookRunner : Instrumentation() {
+    private lateinit var phase: String
     private lateinit var run: String
     private val tag = "PebbleHook"
     override fun onCreate(arguments: Bundle) {
         super.onCreate(arguments)
+        phase = requireNotNull(arguments.getString("phase"))
         run = requireNotNull(arguments.getString("run"))
         start()
     }
 
-    private fun open(capture: Boolean) {
+    private fun open(capture: Boolean, queueBytes: Int = 4 * 1024 * 1024) {
         val cfg = PebbleLog.Config.Builder().setMinLevel(8).setTagLevel(tag, Log.INFO)
-            .setLiblogHookEnabled(capture).build()
+            .setLiblogHookEnabled(capture).setQueueMaxBytes(queueBytes).build()
         check(PebbleLog.init(targetContext, cfg) == PebbleLog.InitResult.ENGINE_NOT_READY)
         val end = SystemClock.elapsedRealtime() + 10000
         while (PebbleLog.getInitializationResult() == PebbleLog.InitResult.ENGINE_NOT_READY &&
@@ -69,10 +71,45 @@ class HookRunner : Instrumentation() {
         check(PebbleLog.close() == PebbleLog.OperationResult.COMPLETED)
     }
 
+    private fun metrics() {
+        open(true)
+        val before = requireNotNull(LogcatHook.getStatistics())
+        check(LiblogProbe.emit(run + "/external", false) > 0)
+        check(Log.i(tag, run + "/sdk") == LogResult.ACCEPTED)
+        check(LiblogProbe.emit(run + "/c", true) == LogResult.ACCEPTED)
+        android.util.Log.i("PebbleHookSkip", run + "/filtered")
+        android.util.Log.i("z".repeat(129), "synthetic")
+        val long = run + "/long/" + "A".repeat(9000)
+        check(LiblogProbe.emit(long, false) > 0)
+        check(PebbleLog.flush(true) == PebbleLog.OperationResult.COMPLETED)
+        val after = requireNotNull(LogcatHook.getStatistics())
+        check(after.accepted - before.accepted == 2L && after.skipped - before.skipped == 2L &&
+            after.filtered > before.filtered && after.invalid > before.invalid && after.truncated - before.truncated == 1L) {
+            "before=" + before + " after=" + after
+        }
+        val rows = records()
+        check(rows.size == 4)
+        val clipped = rows.single { it.getString("message").startsWith(run + "/long/") }
+        check(clipped.getInt("source") == 3 && clipped.getInt("flags") and 1 == 1 &&
+              clipped.getString("message") == long.take(8192))
+        check(PebbleLog.close() == PebbleLog.OperationResult.COMPLETED)
+        open(true, 1)
+        val a = requireNotNull(LogcatHook.getStatistics())
+        repeat(12) { check(LiblogProbe.emit(run + "/pressure/" + it, false) > 0) }
+        val b = requireNotNull(LogcatHook.getStatistics())
+        check(b.dropped - a.dropped == 12L && b.accepted == a.accepted)
+        check(records().none { it.getString("message").startsWith(run + "/pressure/") })
+        check(PebbleLog.close() == PebbleLog.OperationResult.COMPLETED)
+    }
+
     override fun onStart() {
         val result = Bundle()
         try {
-            capture()
+            when (phase) {
+                "capture" -> capture()
+                "metrics" -> metrics()
+                else -> error("Unknown phase")
+            }
             result.putString("hook", "PASS")
             finish(Activity.RESULT_OK, result)
         } catch (e: Throwable) {

@@ -51,6 +51,16 @@ uint64_t deadline(jlong millis) {
     return duration > (UINT64_MAX - now) / 1000000 ? UINT64_MAX : now + duration * 1000000;
 }
 
+jlongArray hookStatistics(JNIEnv* env, jclass) {
+    uint64_t counters[6];
+    hookStats(counters);
+    jlong values[6];
+    for (size_t i = 0; i < 6; ++i) values[i] = static_cast<jlong>(counters[i]);
+    auto result = env->NewLongArray(6);
+    if (result) env->SetLongArrayRegion(result, 0, 6, values);
+    return result;
+}
+
 jboolean hookEnabled(JNIEnv*, jclass, jboolean enabled) { return setHookEnabled(enabled); }
 
 jint flushStorage(JNIEnv*, jclass, jboolean synchronous, jlong timeout) {
@@ -111,6 +121,7 @@ const JNINativeMethod methods[] = {
     {"nativeConfigure", "([I[Ljava/lang/String;[I)Z", reinterpret_cast<void*>(configure)},
     {"nativeOpen", "(Ljava/lang/String;IJII[B)Z", reinterpret_cast<void*>(openStorage)},
     {"nativeFlush", "(ZJ)I", reinterpret_cast<void*>(flushStorage)},
+    {"nativeHookStats", "()[J", reinterpret_cast<void*>(hookStatistics)},
     {"nativeHookEnabled", "(Z)Z", reinterpret_cast<void*>(hookEnabled)},
     {"nativeStats", "()[J", reinterpret_cast<void*>(statistics)},
     {"nativeClose", "(J)I", reinterpret_cast<void*>(closeStorage)},
