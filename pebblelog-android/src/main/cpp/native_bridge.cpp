@@ -29,10 +29,10 @@ jint initialize(JNIEnv* env, jclass, jbyteArray config) {
 #endif
 }
 
-jboolean openStorage(JNIEnv* env, jclass, jstring path, jint maxFileBytes, jlong maxStorageBytes, jint retentionDays) {
+jboolean openStorage(JNIEnv* env, jclass, jstring path, jint maxFileBytes, jlong maxStorageBytes, jint retentionDays, jint features) {
     char root[PATH_MAX];
     return maxFileBytes > 0 && maxStorageBytes >= maxFileBytes && retentionDays > 0 && readPath(env, path, root) &&
-           startEngine(root, static_cast<size_t>(maxFileBytes), static_cast<uint64_t>(maxStorageBytes), retentionDays);
+           startEngine(root, static_cast<size_t>(maxFileBytes), static_cast<uint64_t>(maxStorageBytes), retentionDays, static_cast<uint32_t>(features));
 }
 
 uint64_t deadline(jlong millis) {
@@ -96,7 +96,7 @@ jlongArray statistics(JNIEnv* env, jclass) {
 const JNINativeMethod methods[] = {
     {"nativeInit", "([B)I", reinterpret_cast<void*>(initialize)},
     {"nativeConfigure", "([I[Ljava/lang/String;[I)Z", reinterpret_cast<void*>(configure)},
-    {"nativeOpen", "(Ljava/lang/String;IJI)Z", reinterpret_cast<void*>(openStorage)},
+    {"nativeOpen", "(Ljava/lang/String;IJII)Z", reinterpret_cast<void*>(openStorage)},
     {"nativeFlush", "(ZJ)I", reinterpret_cast<void*>(flushStorage)},
     {"nativeStats", "()[J", reinterpret_cast<void*>(statistics)},
     {"nativeClose", "(J)I", reinterpret_cast<void*>(closeStorage)},

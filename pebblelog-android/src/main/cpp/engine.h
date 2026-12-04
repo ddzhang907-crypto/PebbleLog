@@ -12,7 +12,7 @@ using SnapshotVisit = bool (*)(void*, const char* directory, const char* name, i
 bool visitEngineSnapshot(SnapshotVisit visit, void* context);
 EngineStats engineStats();
 void prepareEngine();
-bool startEngine(const char* privateRoot, size_t maxFileBytes, uint64_t maxStorageBytes, uint32_t retentionDays);
+bool startEngine(const char* privateRoot, size_t maxFileBytes, uint64_t maxStorageBytes, uint32_t retentionDays, uint32_t features = 0);
 int admissionEngine(int priority, const uint8_t* tag, size_t tagSize);
 int writeEngine(int priority, int source, uint16_t flags, const uint8_t* tag, size_t tagSize,
                 const uint8_t* message, size_t messageSize);

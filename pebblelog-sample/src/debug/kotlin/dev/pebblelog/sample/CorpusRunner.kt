@@ -27,6 +27,37 @@ class CorpusRunner : Instrumentation() {
         return requireNotNull(result)
     }
 
+    private fun compressed(root: File, dir: File) {
+        val before = dir.listFiles()?.toSet().orEmpty()
+        val config = PebbleLog.Config.Builder().setCompressionEnabled(true).setLogcatEnabled(false).build()
+        check(PebbleLog.init(targetContext, config) == PebbleLog.InitResult.ENGINE_NOT_READY)
+        val until = SystemClock.elapsedRealtime() + 5000
+        while (PebbleLog.getInitializationResult() == PebbleLog.InitResult.ENGINE_NOT_READY &&
+            SystemClock.elapsedRealtime() < until) Thread.sleep(5)
+        val message = "日志🪨".repeat(12000)
+        check(Log.i("compressed", message) == LogResult.ACCEPTED)
+        check(Log.i("small", "after") == LogResult.ACCEPTED)
+        check(PebbleLog.close() == PebbleLog.OperationResult.COMPLETED)
+        val file = dir.listFiles()!!.single { it.extension == "pblog" && it !in before }
+        check(file.length() < message.toByteArray().size / 8)
+        val bytes = file.readBytes()
+        check(bytes[4].toInt() == 2)
+        file.copyTo(File(root, "device-compressed.pblog"), overwrite = true)
+        val id = file.name.removeSuffix(".pblog").substringAfterLast('-')
+        val result = collect(id, ExportFormat.JSONL)
+        check(result.status == ExportStatus.COMPLETE && result.segments.single().exportedRecords == 2L)
+        val export = requireNotNull(result.file)
+        export.copyTo(File(root, "device-compressed.jsonl"), overwrite = true)
+        export.delete()
+        val active = File(dir, file.name.removeSuffix(".pblog") + ".active")
+        check(file.renameTo(active))
+        check(PebbleLog.init(targetContext, config) == PebbleLog.InitResult.ENGINE_NOT_READY)
+        val recoveryLimit = SystemClock.elapsedRealtime() + 5000
+        while (PebbleLog.getStatistics()?.recoveryFinished != true && SystemClock.elapsedRealtime() < recoveryLimit) Thread.sleep(5)
+        check(file.readBytes().contentEquals(bytes) && !active.exists())
+        check(PebbleLog.close() == PebbleLog.OperationResult.COMPLETED)
+    }
+
     override fun onStart() {
         val report = Bundle()
         try {
@@ -74,6 +105,7 @@ class CorpusRunner : Instrumentation() {
                     partial.delete()
                 }
             }
+            compressed(root, dir)
             report.putString("corpus", "PASS")
             finish(Activity.RESULT_OK, report)
         } catch (e: Throwable) {

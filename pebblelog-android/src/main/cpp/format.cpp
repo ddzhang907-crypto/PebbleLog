@@ -1,4 +1,5 @@
 #include "format.h"
+#include "lz4.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -127,7 +128,71 @@ ScanResult scanFrame(const uint8_t* p, size_t available, Cursor& cursor, VisitRe
     }
     return result;
 }
+ScanResult scanBlock(const uint8_t* p, size_t available, Cursor& cursor, VisitRecord visit, void* context) {
+    if (available < kBlockHeader) return ScanResult::Truncated;
+    if (memcmp(p, "PBL2", 4)) return ScanResult::InvalidFrame;
+    if (u16(p + 4) != 2) return ScanResult::UnknownVersion;
+    if (u16(p + 6) != kBlockHeader || u32(p + 36)) return ScanResult::InvalidFrame;
+    const uint32_t codec = u32(p + 24), raw = u32(p + 28), stored = u32(p + 32);
+    if (codec & ~cursor.features) return ScanResult::UnknownVersion;
+    if (raw < kFrameHeader + kFrameTail || raw > kMaxInnerFrame || !stored ||
+        (codec ? stored >= raw : stored != raw)) return ScanResult::InvalidFrame;
+    const size_t total = kBlockOverhead + stored;
+    if (total > available) return ScanResult::Truncated;
+    const uint8_t* payload = p + kBlockHeader;
+    if (memcmp(payload + stored + 4, "CMIT", 4)) return ScanResult::BadCommit;
+    if (u32(payload + stored) != crc32c(p, kBlockHeader + stored)) return ScanResult::BadChecksum;
+    if (u64(p + 8) != cursor.nextFrame || u64(p + 16) != cursor.nextSequence) return ScanResult::BadSequence;
+    uint8_t* expanded = nullptr;
+    if (codec == kLz4) {
+        expanded = static_cast<uint8_t*>(malloc(raw));
+        if (!expanded) return ScanResult::OutOfMemory;
+        if (LZ4_decompress_safe(reinterpret_cast<const char*>(payload), reinterpret_cast<char*>(expanded),
+                                static_cast<int>(stored), static_cast<int>(raw)) != static_cast<int>(raw)) {
+            free(expanded);
+            return ScanResult::DecompressionFailed;
+        }
+        payload = expanded;
+    }
+    Cursor inner = cursor;
+    inner.offset = 0;
+    const auto result = u32(payload + 32) == raw - kFrameHeader - kFrameTail ?
+        scanFrame(payload, raw, inner, visit, context) : ScanResult::InvalidFrame;
+    free(expanded);
+    if (result == ScanResult::Complete) {
+        cursor.offset += total;
+        cursor.nextSequence = inner.nextSequence;
+        cursor.nextFrame = inner.nextFrame;
+    }
+    return result;
+}
 }  // namespace
+
+Block::~Block() { free(data); }
+
+bool encodeBlock(const uint8_t* frame, size_t length, uint32_t features, Block& out) {
+    if (!frame || length < kFrameHeader + kFrameTail || length > kMaxInnerFrame || features != kLz4) return false;
+    auto* p = static_cast<uint8_t*>(realloc(out.data, length + kBlockOverhead));
+    if (!p) return false;
+    out.data = p;
+    int compressed = 0;
+    if (length >= 1024) compressed = LZ4_compress_default(reinterpret_cast<const char*>(frame),
+        reinterpret_cast<char*>(p + kBlockHeader), static_cast<int>(length), static_cast<int>(length - 1));
+    const size_t stored = compressed > 0 ? static_cast<size_t>(compressed) : length;
+    if (!compressed) memcpy(p + kBlockHeader, frame, length);
+    memcpy(p, "PBL2", 4);
+    put16(p + 4, 2);
+    put16(p + 6, kBlockHeader);
+    memcpy(p + 8, frame + 8, 16);
+    put32(p + 24, compressed ? kLz4 : 0);
+    put32(p + 28, static_cast<uint32_t>(length));
+    put32(p + 32, static_cast<uint32_t>(stored));
+    put32(p + 36, 0);
+    put32(p + kBlockHeader + stored, crc32c(p, kBlockHeader + stored));
+    memcpy(p + kBlockHeader + stored + 4, "CMIT", 4);
+    out.size = stored + kBlockOverhead;
+    return true;
+}
 
 uint32_t crc32c(const uint8_t* data, size_t size) {
     uint32_t crc = UINT32_MAX;
@@ -159,14 +224,14 @@ size_t utf8Prefix(const uint8_t* data, size_t size, size_t limit) {
 }
 
 size_t encodeHeader(const FileInfo& f, uint8_t* p, size_t capacity) {
-    if (!p || !validFile(f)) return 0;
+    if (!p || !validFile(f) || (f.features & ~kLz4)) return 0;
     const size_t n = kHeaderPrefix + f.processSize + 4;
     if (capacity < n) return 0;
     memcpy(p, "PBLG", 4);
-    put16(p + 4, kVersion);
+    put16(p + 4, f.features ? 2 : kVersion);
     put16(p + 6, static_cast<uint16_t>(n));
     put32(p + 8, 0x01020304);
-    put32(p + 12, 0);
+    put32(p + 12, f.features);
     memcpy(p + 16, f.id, sizeof(f.id));
     put32(p + 32, static_cast<uint32_t>(f.pid));
     put64(p + 36, static_cast<uint64_t>(f.createdMillis));
@@ -183,12 +248,15 @@ ScanResult decodeHeader(const uint8_t* p, size_t size, FileInfo& f, size_t& leng
     length = 0;
     if (!p || size < 8) return ScanResult::Truncated;
     if (memcmp(p, "PBLG", 4)) return ScanResult::InvalidHeader;
-    if (u16(p + 4) != kVersion) return ScanResult::UnknownVersion;
+    const auto version = u16(p + 4);
+    if (version != kVersion && version != 2) return ScanResult::UnknownVersion;
     const size_t n = u16(p + 6);
     if (n <= kHeaderPrefix + 4 || n > kMaxHeader) return ScanResult::InvalidHeader;
     if (size < n) return ScanResult::Truncated;
+    f.features = u32(p + 12);
+    if (version == 2 && (!f.features || (f.features & ~kLz4))) return ScanResult::UnknownVersion;
     if (u32(p + n - 4) != crc32c(p, n - 4)) return ScanResult::BadChecksum;
-    if (u32(p + 8) != 0x01020304 || u32(p + 12) || u16(p + 62) ||
+    if (u32(p + 8) != 0x01020304 || (version == kVersion && f.features) || u16(p + 62) ||
         u16(p + 60) != n - kHeaderPrefix - 4) return ScanResult::InvalidHeader;
     memcpy(f.id, p + 16, sizeof(f.id));
     f.pid = static_cast<int32_t>(u32(p + 32));
@@ -266,6 +334,7 @@ ScanResult scan(const uint8_t* p, size_t size, Cursor& cursor, size_t budget, Vi
         if (result != ScanResult::Complete) return result;
         cursor.nextSequence = f.firstSequence;
         cursor.nextFrame = f.firstFrame;
+        cursor.features = f.features;
     }
     while (cursor.offset < size) {
         const size_t consumed = cursor.offset - begin;
@@ -278,7 +347,8 @@ ScanResult scan(const uint8_t* p, size_t size, Cursor& cursor, size_t budget, Vi
             cursor.verifiedZeros += n;
             return n == left ? ScanResult::EmptyTail : ScanResult::Pending;
         }
-        const auto result = scanFrame(p + cursor.offset, size - cursor.offset, cursor, visit, context);
+        const auto result = cursor.features ? scanBlock(p + cursor.offset, size - cursor.offset, cursor, visit, context) :
+            scanFrame(p + cursor.offset, size - cursor.offset, cursor, visit, context);
         if (result != ScanResult::Complete) return result;
     }
     return ScanResult::Complete;
@@ -298,6 +368,8 @@ const char* label(ScanResult result) {
         case ScanResult::BadCommit: return "bad_commit";
         case ScanResult::BadSequence: return "bad_sequence";
         case ScanResult::VisitorFailed: return "visitor_failed";
+        case ScanResult::DecompressionFailed: return "decompression_failed";
+        case ScanResult::OutOfMemory: return "out_of_memory";
     }
     return "unknown";
 }

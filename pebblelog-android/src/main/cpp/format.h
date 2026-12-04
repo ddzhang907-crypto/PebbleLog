@@ -7,6 +7,9 @@ constexpr size_t kBatchTarget = 65536;
 constexpr size_t kMaxHeader = 68 + UINT8_MAX;
 constexpr size_t kFrameHeader = 40, kFrameTail = 8, kRecordHeader = 52;
 constexpr size_t kMaxPayload = kRecordHeader + kMaxTagBytes + kMaxMessageBytes;
+constexpr uint32_t kLz4 = 1;
+constexpr size_t kBlockHeader = 40, kBlockOverhead = kBlockHeader + kFrameTail;
+constexpr size_t kMaxInnerFrame = kFrameHeader + kMaxPayload + kFrameTail;
 
 struct FileInfo {
     uint8_t id[16];
@@ -15,11 +18,13 @@ struct FileInfo {
     uint64_t firstSequence, firstFrame;
     const uint8_t* process;
     size_t processSize;
+    uint32_t features = 0;
 };
 
 enum class ScanResult {
     Complete, EmptyTail, Pending, Truncated, UnknownVersion, InvalidHeader,
-    InvalidFrame, InvalidRecord, BadChecksum, BadCommit, BadSequence, VisitorFailed
+    InvalidFrame, InvalidRecord, BadChecksum, BadCommit, BadSequence, VisitorFailed,
+    DecompressionFailed, OutOfMemory
 };
 const char* label(ScanResult result);
 uint32_t crc32c(const uint8_t* bytes, size_t size);
@@ -27,6 +32,17 @@ bool validUtf8(const uint8_t* bytes, size_t size);
 size_t utf8Prefix(const uint8_t* bytes, size_t size, size_t limit);
 size_t encodeHeader(const FileInfo& file, uint8_t* output, size_t capacity);
 ScanResult decodeHeader(const uint8_t* data, size_t size, FileInfo& file, size_t& length);
+
+// Owns the encoded outer block until the next call or destruction.
+struct Block {
+    uint8_t* data = nullptr;
+    size_t size = 0;
+    Block() = default;
+    ~Block();
+    Block(const Block&) = delete;
+    Block& operator=(const Block&) = delete;
+};
+bool encodeBlock(const uint8_t* frame, size_t length, uint32_t features, Block& out);
 
 using AcceptFrame = bool (*)(void*, const uint8_t*, size_t);
 using VisitRecord = bool (*)(void*, const RecordView&);
@@ -52,6 +68,7 @@ private:
 struct Cursor {
     size_t offset = 0, verifiedZeros = 0;
     uint64_t nextSequence = 0, nextFrame = 0;
+    uint32_t features = 0;
 };
 ScanResult scan(const uint8_t* data, size_t size, Cursor& cursor, size_t byteBudget,
                 VisitRecord visit = nullptr, void* context = nullptr);

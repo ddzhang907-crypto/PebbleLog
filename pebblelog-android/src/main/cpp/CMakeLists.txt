@@ -1,11 +1,12 @@
 cmake_minimum_required(VERSION 3.22.1)
-project(pebblelog LANGUAGES CXX)
+project(pebblelog LANGUAGES C CXX)
+add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../../../../third_party/lz4" lz4)
 
 add_library(pebblelog SHARED native_bridge.cpp native_smoke.cpp utf8.cpp writer_queue.cpp format.cpp
     segment_store.cpp recovery.cpp retention.cpp engine.cpp segment_reader_jni.cpp policy.cpp policy_jni.cpp public_log.cpp)
 target_include_directories(pebblelog PUBLIC include)
 target_link_options(pebblelog PRIVATE "-Wl,--exclude-libs,ALL")
-target_link_libraries(pebblelog PRIVATE log)
+target_link_libraries(pebblelog PRIVATE log pebblelog_lz4)
 option(PEBBLELOG_CONTRACT_TEST "Build the instrumentation capture queue" OFF)
 if(PEBBLELOG_CONTRACT_TEST)
     target_sources(pebblelog PRIVATE ../../contract/cpp/contract_receiver.cpp)

@@ -115,9 +115,17 @@ def main():
             device("shell", "rm", remote + "/" + name + ".bin")
             for suffix in ("bin", "jsonl", "txt", "report"):
                 device("shell", "run-as", PACKAGE, "rm", f"{private}/{name}.{suffix}")
+        for suffix in ("pblog", "jsonl"):
+            name = "device-compressed." + suffix
+            (folder / name).write_bytes(device("exec-out", "run-as", PACKAGE, "cat", f"{private}/{name}"))
+            device("shell", "run-as", PACKAGE, "rm", f"{private}/{name}")
+        encoded = subprocess.run([cli, "--jsonl", folder / "device-compressed.pblog"], capture_output=True, check=True)
+        rows = list(map(json.loads, encoded.stdout.splitlines()))
+        assert b"version=2" in encoded.stderr and rows == list(map(json.loads, (folder / "device-compressed.jsonl").read_bytes().splitlines()))
+        assert len(rows) == 2 and rows[0]["message"] == "日志🪨" * 12000 and rows[1]["message"] == "after"
         device("shell", "rmdir", remote)
         device("shell", "run-as", PACKAGE, "rmdir", private)
-        print(serial, "PASS five shared CLI/export/recovery cases", flush=True)
+        print(serial, "PASS five v1 cases and a device-produced v2 segment on CLI/export/recovery", flush=True)
 
 
 if __name__ == "__main__":

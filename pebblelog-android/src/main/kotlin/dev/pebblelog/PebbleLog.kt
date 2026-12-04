@@ -13,7 +13,7 @@ object PebbleLog {
 
     internal data class Options(
         val fileSize: Int = 8 * 1024 * 1024, val storageSize: Long = 64L * 1024 * 1024,
-        val days: Int = 7, val minimum: Int = 0, val mirror: Boolean = true, val storage: Boolean = true,
+        val days: Int = 7, val compression: Boolean = false, val minimum: Int = 0, val mirror: Boolean = true, val storage: Boolean = true,
         val records: Int = 8192, val bytes: Int = 4 * 1024 * 1024, val interval: Int = 1000,
         val exact: Map<String, Int> = emptyMap(), val prefixes: Map<String, Int> = emptyMap()
     )
@@ -21,6 +21,7 @@ object PebbleLog {
     class Config private constructor(internal val options: Options) {
         class Builder {
             private var options = Options()
+            fun setCompressionEnabled(enabled: Boolean) = apply { options = options.copy(compression = enabled) }
             fun setMaxFileSize(bytes: Int) = apply { options = options.copy(fileSize = bytes) }
             fun setMaxStorageSize(bytes: Long) = apply { options = options.copy(storageSize = bytes) }
             fun setRetentionDays(value: Int) = apply { options = options.copy(days = value) }
@@ -40,7 +41,7 @@ object PebbleLog {
         }
 
         internal fun valid(): Boolean = with(options) {
-            fileSize >= 328102 && storageSize >= fileSize && days in 1..36500 &&
+            fileSize >= 328102 + (if (compression) 48 else 0) && storageSize >= fileSize && days in 1..36500 &&
                 (minimum == 0 || minimum in 2..8) && records in 1..65536 && bytes in 1..64 * 1024 * 1024 &&
                 interval in 1..60000 && exact.size + prefixes.size <= 64 &&
                 (exact.entries + prefixes.entries).all { (tag, level) ->
@@ -121,7 +122,7 @@ object PebbleLog {
         opening = true
         val worker = Runnable {
             val result = try {
-                if (NativeBridge.nativeOpen(app.noBackupFilesDir.absolutePath, config.options.fileSize, config.options.storageSize, config.options.days))
+                if (NativeBridge.nativeOpen(app.noBackupFilesDir.absolutePath, config.options.fileSize, config.options.storageSize, config.options.days, if (config.options.compression) 1 else 0))
                     InitResult.READY else InitResult.STORAGE_FAILED
             } catch (_: RuntimeException) {
                 InitResult.STORAGE_FAILED

@@ -77,10 +77,12 @@ SegmentStore::~SegmentStore() {
     pthread_mutex_destroy(&files_);
 }
 
-bool SegmentStore::open(const char* root, const char* process, size_t maxBytes, uint64_t storageLimit, uint32_t days) {
+bool SegmentStore::open(const char* root, const char* process, size_t maxBytes, uint64_t storageLimit, uint32_t days, uint32_t features) {
     const long page = sysconf(_SC_PAGESIZE);
     if (dir_ >= 0 || !root || page <= 0 || maxBytes > INT32_MAX || storageLimit < maxBytes || !days ||
-        maxBytes < format::kMaxHeader + format::kFrameHeader + format::kMaxPayload + format::kFrameTail) return false;
+        (features & ~format::kLz4) || maxBytes < format::kMaxHeader + format::kMaxInnerFrame +
+        (features ? format::kBlockOverhead : 0)) return false;
+    features_ = features;
     window_ = ((format::kBatchTarget + page - 1) / page) * page;
     max_ = maxBytes;
     char processDir[NAME_MAX + 1];
@@ -102,6 +104,7 @@ bool SegmentStore::open(const char* root, const char* process, size_t maxBytes, 
 
 bool SegmentStore::createSegment(uint64_t first, uint64_t frame) {
     format::FileInfo file{};
+    file.features = features_;
     file.pid = getpid();
     file.firstSequence = first;
     file.firstFrame = frame;
@@ -249,6 +252,11 @@ bool SegmentStore::rotate() {
 
 bool SegmentStore::putFrame(void* context, const uint8_t* p, size_t n) {
     auto& store = *static_cast<SegmentStore*>(context);
+    if (store.features_) {
+        if (!format::encodeBlock(p, n, store.features_, store.block_)) return false;
+        p = store.block_.data;
+        n = store.block_.size;
+    }
     if (n > store.max_ - store.used_ && !store.rotate()) return false;
     // Publish the commit marker only after all preceding frame bytes were copied.
     return store.append(p, n - 4) && store.append(p + n - 4, 4);

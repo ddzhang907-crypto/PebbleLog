@@ -71,7 +71,7 @@ int decode(Mode mode, const std::filesystem::path& path) {
     format::Cursor cursor{};
     const auto result = format::scan(file.data(), file.size(), cursor, SIZE_MAX, emit, &output);
     std::cout.flush();
-    std::cerr << "diagnostic=" << format::label(result) << " version=" << (known ? "1" : "unknown")
+    std::cerr << "diagnostic=" << format::label(result) << " version=" << (known ? (header.features ? "2" : "1") : "unknown")
               << " verified=" << cursor.offset << " size=" << file.size() << " records=" << output.records << '\n';
     if (!std::cout || result == format::ScanResult::VisitorFailed) return 1;
     return result == format::ScanResult::Complete ? 0 : 2;

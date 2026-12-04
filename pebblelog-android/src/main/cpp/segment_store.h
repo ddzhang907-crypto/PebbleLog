@@ -15,7 +15,7 @@ public:
     SegmentStore(const SegmentStore&) = delete;
     SegmentStore& operator=(const SegmentStore&) = delete;
     bool open(const char* privateRoot, const char* process, size_t maxFileBytes,
-              uint64_t maxStorageBytes = 64 * 1024 * 1024, uint32_t retentionDays = 7);
+              uint64_t maxStorageBytes = 64 * 1024 * 1024, uint32_t retentionDays = 7, uint32_t features = 0);
     WriterSink sink();
     bool snapshot(SnapshotVisit visit, void* context);
     uint32_t cleanupErrors() const { return __atomic_load_n(&cleanupErrors_, __ATOMIC_RELAXED); }
@@ -58,6 +58,8 @@ private:
     uint8_t* map_ = nullptr;
     pthread_mutex_t files_ = PTHREAD_MUTEX_INITIALIZER;
     bool finished_ = false;
+    uint32_t features_ = 0;
+    format::Block block_;
     format::FrameBatch batch_;
 };
 

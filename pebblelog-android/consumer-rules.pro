@@ -18,7 +18,7 @@
 -keep,allowoptimization class dev.pebblelog.internal.NativeBridge {
     public static native int nativeInit(byte[]);
     public static native boolean nativeConfigure(int[], java.lang.String[], int[]);
-    public static native boolean nativeOpen(java.lang.String, int, long, int);
+    public static native boolean nativeOpen(java.lang.String, int, long, int, int);
     public static native int nativeFlush(boolean, long);
     public static native long[] nativeStats();
     public static native boolean nativeSnapshot(dev.pebblelog.internal.SnapshotVisitor);

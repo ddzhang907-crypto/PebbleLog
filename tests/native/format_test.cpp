@@ -162,6 +162,51 @@ void sizes(const Bytes& goldenBytes) {
     Cursor cursor{};
     CHECK(scan(s.bytes.data(), s.bytes.size(), cursor, SIZE_MAX, checkLarge, &s) == R::Complete);
     CHECK(s.seen == 7 && cursor.offset == s.bytes.size());
+
+    FileInfo info{};
+    size_t headerLength = 0;
+    CHECK(decodeHeader(s.bytes.data(), s.bytes.size(), info, headerLength) == R::Complete);
+    info.features = kLz4;
+    Bytes v2(headerLength);
+    CHECK(encodeHeader(info, v2.data(), v2.size()) == headerLength);
+    size_t position = headerLength, firstBlock = 0;
+    Block block;
+    for (size_t n : s.frames) {
+        CHECK(encodeBlock(s.bytes.data() + position, n, kLz4, block));
+        CHECK(block.data[24] == kLz4 && block.size < n / 4);
+        if (!firstBlock) firstBlock = block.size;
+        v2.insert(v2.end(), block.data, block.data + block.size);
+        position += n;
+    }
+    cursor = {}; s.seen = 0;
+    CHECK(scan(v2.data(), v2.size(), cursor, SIZE_MAX, checkLarge, &s) == R::Complete);
+    CHECK(s.seen == 7 && cursor.offset == v2.size());
+    auto broken = v2;
+    patch32(broken, headerLength + 28, UINT32_MAX);
+    cursor = {};
+    CHECK(scan(broken.data(), broken.size(), cursor, SIZE_MAX) == R::InvalidFrame && cursor.offset == headerLength);
+    broken = v2;
+    memset(broken.data() + headerLength + kBlockHeader, 0xff, firstBlock - kBlockOverhead);
+    patch32(broken, headerLength + firstBlock - 8, crc32c(broken.data()+headerLength, firstBlock-8));
+    cursor = {};
+    CHECK(scan(broken.data(), broken.size(), cursor, SIZE_MAX) == R::DecompressionFailed && cursor.offset == headerLength);
+    cursor = {};
+    CHECK(scan(v2.data(), v2.size()-1, cursor, SIZE_MAX) == R::Truncated && cursor.offset > headerLength);
+
+    CHECK(encodeBlock(goldenBytes.data()+header, firstEnd-header, kLz4, block));
+    CHECK(block.data[24] == 0 && block.size == firstEnd-header+kBlockOverhead);
+    Bytes random(128*1024);
+    uint32_t state = 7124863;
+    for (auto& c : random) {
+        state ^= state << 13; state ^= state >> 17; state ^= state << 5;
+        c = static_cast<uint8_t>(32 + state % 95);
+    }
+    FrameBatch noisy;
+    Bytes raw;
+    auto r = known[0];
+    r.message = random.data(); r.messageSize = random.size();
+    CHECK(noisy.add(r, append, &raw) && noisy.seal(append, &raw));
+    CHECK(encodeBlock(raw.data(), raw.size(), kLz4, block) && block.data[24] == 0);
     auto invalid = known[0];
     invalid.tagSize = kMaxTagBytes + 1;
     CHECK(!batch.add(invalid, largeFrame, &s));
