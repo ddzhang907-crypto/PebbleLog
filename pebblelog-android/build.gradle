@@ -1,0 +1,25 @@
+plugins {
+    id 'com.android.library'
+}
+
+apply from: rootProject.file('gradle/android-common.gradle')
+
+android {
+    namespace = 'dev.pebblelog'
+
+    defaultConfig {
+        consumerProguardFiles 'consumer-rules.pro'
+        externalNativeBuild {
+            cmake {
+                arguments '-DANDROID_STL=none'
+            }
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path = file('src/main/cpp/CMakeLists.txt')
+            version = '3.22.1'
+        }
+    }
+}

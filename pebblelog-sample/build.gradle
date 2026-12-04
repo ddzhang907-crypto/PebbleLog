@@ -1,0 +1,37 @@
+plugins {
+    id 'com.android.application'
+}
+
+apply from: rootProject.file('gradle/android-common.gradle')
+
+android {
+    namespace = 'dev.pebblelog.sample'
+    defaultConfig {
+        applicationId = 'dev.pebblelog.sample'
+        targetSdk = 37
+        versionCode = 1
+        versionName = '1'
+        testInstrumentationRunner = 'androidx.test.runner.AndroidJUnitRunner'
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled = true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+            // The optimized Sample is a local test host.
+            signingConfig = signingConfigs.debug
+        }
+    }
+
+    packaging {
+        jniLibs {
+            useLegacyPackaging = false
+        }
+    }
+}
+
+dependencies {
+    implementation project(':pebblelog-android')
+    androidTestImplementation 'androidx.test:runner:1.6.2'
+    androidTestImplementation 'junit:junit:4.13.2'
+}

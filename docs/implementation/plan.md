@@ -58,7 +58,10 @@ Do not implement scripts until the actual project structure and build tasks exis
 Tasks:
 
 - [x] H2-01 确定 Android 工具链、最低 API 23、Groovy DSL 和三个目标 ABI，制定多电脑恢复步骤及 4 KB / 16 KB 页验收规范。[开发环境](../engineering/DEVELOPMENT_ENVIRONMENT.md) · [ADR-0002](../adr/0002-android-build-baseline-and-page-size.md)
-- [ ] H2-02 按基线创建 Wrapper、Kotlin Android Library、Sample 和 C++17 JNI Smoke。构建 AAR/APK，核对 Java/Kotlin 1.8 字节码和 Java 调用，逐 ABI 检查所有交付 ELF 与最终 APK ZIP 对齐，在 4 KB 和 16 KB 设备上验证加载。
+- [ ] H2-02 建立 Android 工程并验证双页大小设备上的 JNI 加载。[当前架构与实测覆盖](../architecture/current.md)
+  - [x] Gradle Wrapper、Kotlin Library、Sample 与 C++17 JNI Smoke 已落地，Debug/Release AAR 和 APK 构建通过。按批准的 API 37.0 编译，minSdk 23、targetSdk 37。
+  - [x] Java/Kotlin 字节码、静态 JNI 签名、三个 ABI 的 ELF 与最终 APK ZIP 对齐均已核实。4 KB 真机通过 Debug、R8 Release 和两条 Instrumentation 用例。
+  - [ ] 在实测 `getconf PAGE_SIZE` 为 16384 的设备上运行相同构建，留存 JNI 加载和运算结果。当前状态为 `BLOCKED`。
 - [ ] H2-03 创建 `scripts/doctor.ps1`，核对指定版本、SDK 组件、ADB 设备和实际页大小，报告缺项。
 - [ ] H2-04 创建 `scripts/run-sample.ps1`，按设备序列号安装、启动 Sample，保留运行结果和 Logcat。
 - [ ] H2-05 创建 `scripts/verify.ps1` 和 `scripts/collect-evidence.ps1`，从工程发现真实任务，支持 fast/device/full，将构建、测试和设备证据归档到 `artifacts/test-runs/<run-id>/`。

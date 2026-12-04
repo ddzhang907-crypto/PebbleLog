@@ -1,0 +1,27 @@
+pluginManagement {
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+    plugins {
+        def agpVersion = '9.4.1'
+        id 'com.android.library' version agpVersion
+        id 'com.android.application' version agpVersion
+    }
+}
+
+if (JavaVersion.current() != JavaVersion.VERSION_23) {
+    throw new GradleException("PebbleLog requires JDK 23 to run Gradle (found ${JavaVersion.current()}).")
+}
+
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+
+rootProject.name = 'PebbleLog'
+include ':pebblelog-android', ':pebblelog-sample'

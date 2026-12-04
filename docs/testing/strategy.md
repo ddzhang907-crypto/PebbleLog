@@ -89,6 +89,14 @@ Blocked/skipped tests:
 Known limitations:
 ```
 
+## H2-02 的工程验证入口
+
+用仓库 Wrapper 的 `tasks --all` 列出当前任务。分别构建 Library 和 Sample 的 Debug、Release。核对 AAR 中的 `classes.jar`、consumer rules 和三种 ABI 的 `libpebblelog.so`。对 `NativeSmoke` 执行 `javap -p -s -v`，逐项核对 C++ 注册表中的类、静态性和描述符。Java 与 Kotlin 编译结果的 class 主版本均应为 52。
+
+Sample 的同一 Activity 在 Debug 与启用 R8 的 Release 上分别运行。它核对 C++ 报告的 ABI、`sysconf` 与 Android `Os.sysconf` 的页大小、带符号参数的 Kotlin 与 Java 运算结果。安装前确认目标设备，通过指定 Serial 的 ADB 启动 `dev.pebblelog.sample/.MainActivity`，保存本次应用 PID 下的 `PebbleLogSmoke` Logcat 结果。Release 还应核对 R8 mapping、最终合并的 JNI consumer rules 及实际注册调用。
+
+Debug 的设备测试使用 AndroidX Test Runner 1.6.2（Apache-2.0）和 JUnit 4.13.2（EPL-1.0，维护阶段）。两者仅在 `androidTestImplementation` 中声明，测试代码和依赖进入单独的测试 APK。使用经授权的测试设备并保留用户数据，可以分别安装 Debug Sample 及其测试 APK，再按序列号运行 `adb -s <serial> shell am instrument -w dev.pebblelog.sample.test/androidx.test.runner.AndroidJUnitRunner`。[设备端断言](../../pebblelog-sample/src/androidTest/java/dev/pebblelog/sample/NativeSmokeTest.java) · [AndroidX Test 发布记录](https://developer.android.com/jetpack/androidx/releases/test)
+
 ## 6. Future PebbleLog Test Areas
 
 As each capability is implemented, add tests for:

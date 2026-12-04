@@ -8,9 +8,11 @@
 
 从首个 Android 工程起，开发机和 CI 使用同一套构建配置。JDK 23 运行 Gradle Wrapper 9.6.0，AGP 9.4.1 提供 Built-in Kotlin 2.2.10，Java 与 Kotlin 均输出 JVM 1.8 字节码。构建脚本采用 Groovy DSL。Kotlin 管理层、Java/Kotlin 共用 API 及 C++17 引擎沿用已有语言决策。[版本矩阵与恢复步骤](../engineering/DEVELOPMENT_ENVIRONMENT.md) · [ADR-0001](0001-kotlin-android-layer.md)
 
-Android 最低支持 API 23，使用 API 37.2 编译，目标 API 为 37。固定 Build Tools 36.0.0、NDK 29.0.14206865 和 CMake 3.22.1，交付 ABI 为 `arm64-v8a`、`armeabi-v7a`、`x86_64`。
+Android 最低支持 API 23，使用 API 37.0 编译，目标 API 为 37。固定 Build Tools 36.0.0、NDK 29.0.14206865 和 CMake 3.22.1，交付 ABI 为 `arm64-v8a`、`armeabi-v7a`、`x86_64`。
 
 4 KB 与 16 KB 系统页都在支持范围内。三个 ABI 的所有交付 `.so` 必须通过 16 KB ELF 段对齐检查，最终 APK 还须通过 Native 库的 ZIP 对齐检查。mmap 使用实际页大小，存储验收必须在两种页大小上覆盖写入、轮转及异常恢复。[产品要求](../product/PRD_Architecture_Baseline_v1.0.md) · [测试策略](../testing/strategy.md)
+
+H2-02 开始时，项目负责人批准将 H2-01 选定的编译平台 37.2 调整为本机已装的 37.0（API 37，minor 0）。Platform Tools 37.0.1 提供 ADB，该组件独立于编译平台。
 
 ## 取舍
 
@@ -20,7 +22,7 @@ Android 最低支持 API 23，使用 API 37.2 编译，目标 API 为 37。固�
 
 ## 已知约束与验证
 
-在指定的 r29 包中，用 `llvm-readelf -lW` 检查 `sysroot/usr/lib/<triple>/libc++_shared.so`，读到的三个 `PT_LOAD` 段如下。这里检查的是 NDK 随附文件，工程尚无发布产物。
+在指定的 r29 包中，用 `llvm-readelf -lW` 检查 `sysroot/usr/lib/<triple>/libc++_shared.so`，读到的三个 `PT_LOAD` 段如下。这次 H2-01 检查的对象是 NDK 随附文件。
 
 | ABI | NDK 目标目录 `<triple>` | 各 LOAD 段的 `p_align` |
 |---|---|---|

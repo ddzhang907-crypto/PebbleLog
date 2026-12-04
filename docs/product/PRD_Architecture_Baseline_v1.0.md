@@ -1152,7 +1152,7 @@ LogStats stats = PebbleLog.getStats();
 
 ## 10.1 Android 构建与支持范围
 
--   最低支持 Android 6.0（`minSdk = 23`），API 21/22 不在支持范围内。编译平台固定为 API 37.2，`targetSdk = 37`。
+-   最低支持 Android 6.0（`minSdk = 23`），API 21/22 不在支持范围内。编译平台固定为 API 37.0，`targetSdk = 37`。
 -   JDK 23 运行 Gradle Wrapper 9.6.0。AGP 9.4.1 提供 Built-in Kotlin 2.2.10，Java 与 Kotlin 均生成 JVM 1.8 字节码。验证 Java 和 Kotlin 调用方可直接消费同一个 AAR。
 -   使用 Build Tools 36.0.0、NDK 29.0.14206865（r29）、CMake 3.22.1 和 C++17。目标 ABI 为 `arm64-v8a`、`armeabi-v7a`、`x86_64`。[开发环境与版本配置](../engineering/DEVELOPMENT_ENVIRONMENT.md)
 -   使用 Android 内部存储，不要求外部存储权限。
