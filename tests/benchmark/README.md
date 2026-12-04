@@ -4,6 +4,8 @@
 
 报告给出调用延迟的 p50/p95/p99、到屏障完成的总耗时、屏障耗时、进程 CPU 毫秒、20 毫秒采样的 JVM/Native 堆峰值、队列条数/字节峰值和文件字节数。基准统计由 `am instrument` 返回，路径为 `artifacts/test-runs/bench-*/`。测试 APK 的缓存均在自身沙箱中。体积对照使用相同的 R8 宿主、Kotlin 运行库和签名，分别构建空入口与 SDK 入口。
 
+运行 `python tests/benchmark/size.py` 可单独复验签名 Release APK 的实际增量。收敛候选的同签名 Java 最小宿主与空入口对照，三 ABI 通用包增加 312,207 B，ARM64 增加 128,100 B，ARMv7 增加 104,102 B，x86_64 增加 131,646 B。每个 APK 都核对了实际入包的 ABI。单项结果与 SHA-256 见 `size-dc7aa1e9150d/size.json`。
+
 ## v0.1 实测
 
 API 30、4 KB、ARMv7 转译，同一 Release 基准宿主和 128 字节输入。延迟为微秒，单次运行。PebbleLog 关闭 Logcat，使用默认有界队列；同步关闭后逐条回读。下表中其他库的数字为入口调用返回数。CPU、堆峰值、文件大小和屏障耗时的原始 JSON 位于 `bench-b7f6ef71ea64`。

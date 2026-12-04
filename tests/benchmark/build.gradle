@@ -11,6 +11,12 @@ android {
         versionCode = 1
         versionName = '1'
     }
+    def sizeAbi = providers.gradleProperty('pebblelogSizeAbi').orNull
+    if (sizeAbi != null) {
+        if (!(sizeAbi in ['arm64-v8a','armeabi-v7a','x86_64'])) throw new GradleException('Unknown size ABI')
+        defaultConfig.ndk.abiFilters.clear()
+        defaultConfig.ndk.abiFilters.add(sizeAbi)
+    }
     sourceSets.main.java.setSrcDirs(["src/$mode/java"])
     buildTypes.release {
         minifyEnabled = true
