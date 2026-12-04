@@ -126,7 +126,13 @@ internal class DiagnosticJournal(app: Context, encrypted: Boolean) : Closeable {
                 }
                 else -> throw IOException("unknown_diagnostic_format")
             }
-            return try { JSONObject(String(raw, Charsets.UTF_8)) } finally { raw.fill(0) }
+            return try {
+                JSONObject(String(raw, Charsets.UTF_8)).also {
+                    require(it.getInt("schema") == 1 && it.getString("kind").isNotEmpty() &&
+                        it.getString("process").isNotEmpty() && it.getInt("pid") > 0 &&
+                        it.getLong("time") == file.name.substringAfter("d-").substringBefore('-').toLong())
+                }
+            } finally { raw.fill(0) }
         }
     }
 }

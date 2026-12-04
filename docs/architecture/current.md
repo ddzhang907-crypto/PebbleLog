@@ -27,6 +27,7 @@ flowchart LR
     Crash --> Previous["宿主原 Handler"]
     Watchdog["可选主线程心跳"] --> Journal
     Exits["可选 · API 30+ 本包退出历史"] --> Journal
+    Journal --> DiagExport["诊断 JSONL 与已验日志上下文"]
     Store -->|"本进程固定前缀 / 其他进程封存段"| Parser["共享 C++ Parser"]
     Parser --> Export["私有缓存 · 文本或 JSONL"]
     Parser --> Desktop["桌面 CLI · 文本、JSONL 或校验"]
@@ -67,7 +68,7 @@ flowchart LR
 
 ## 应用进程诊断
 
-显式启用 Java Crash 后，JVM 未捕获异常处理器将事件交给独立应急线程，限时等待后调用安装前保存的 Handler。工作线程将包含进程、时间和会话上下文的诊断保存到 noBackup 下各进程独立的 `.pdiag` 文件。加密配置同样保护诊断文件。可选 Watchdog 独立投递单个主线程心跳，按同一事件标识保存疑似卡死和恢复。主进程可选地在后台查询本包系统退出原因，按退出身份去重。显式启用 Trace 时，另外保留系统提供的有界原始字节，通过同一事件标识关联。[异常处理和文件格式](../adr/0007-process-diagnostics.md)
+显式启用 Java Crash 后，JVM 未捕获异常处理器将事件交给独立应急线程，限时等待后调用安装前保存的 Handler。工作线程将包含进程、时间和会话上下文的诊断保存到 noBackup 下各进程独立的 `.pdiag` 文件。加密配置同样保护诊断文件。可选 Watchdog 独立投递单个主线程心跳，按同一事件标识保存疑似卡死和恢复。主进程可选地在后台查询本包系统退出原因，按退出身份去重。显式启用 Trace 时，另外保留系统提供的有界原始字节，通过同一事件标识关联。诊断导出复用现有日志快照及 Parser，按进程、PID、会话起点和事件时间选择已验证记录。[异常处理和文件格式](../adr/0007-process-diagnostics.md)
 
 ## Android 密钥管理
 

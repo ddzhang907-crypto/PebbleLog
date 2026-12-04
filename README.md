@@ -12,7 +12,7 @@ v0.1 已实现本地持久化与回捞。Java、Kotlin、C、C++ 使用同一进
 | H2 Android 工程骨架 | Gradle Wrapper、Library AAR、Sample APK 和 Native Smoke | 设备覆盖见[当前架构](docs/architecture/current.md) |
 | v0.1 核心日志引擎 | Java/Kotlin 共用的 Log API、JNI 桥接、C/C++ 日志入口、mmap 存储与恢复、基础导出 | 实现与模拟器验收已完成，见[接入与验收](docs/engineering/V01_INTEGRATION.md) |
 | v0.2 压缩与加密 | 按需启用日志批次压缩和 AES-GCM 加密 | [LZ4、Android Keystore、帧加密与导出](docs/engineering/V02_INTEGRATION.md)已完成五个模拟器版本与双页性能验收 |
-| v0.3 异常诊断 | 将 Java Crash、主线程疑似卡死及系统可提供的 ANR / Native Crash 记录与故障前的日志关联 | 规划中 |
+| v0.3 异常诊断 | 关联 Java Crash、主线程疑似卡死、系统退出与故障前的已验日志 | [采集与导出](docs/engineering/V03_DIAGNOSTICS.md)已完成模拟器验收 |
 | v0.4 进程级 liblog Hook | 在 Android API 30 及以上显式启用，采集当前进程经 liblog 输出的日志 | 规划中 |
 | v0.5 系统日志扩展 | 在设备支持且获得相应授权时采集系统日志 | 规划中 |
 

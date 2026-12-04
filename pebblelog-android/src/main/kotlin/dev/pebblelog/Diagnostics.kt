@@ -19,6 +19,10 @@ object Diagnostics {
     @Volatile private var status = CaptureStatus.DISABLED
     @Volatile private var watchdogStatus = CaptureStatus.DISABLED
     @Volatile private var session: Capture? = null
+    @JvmStatic
+    fun export(context: Context, config: DiagnosticExportConfig, callback: DiagnosticExportCallback): Boolean =
+        DiagnosticExporter.start(context.applicationContext, config, callback)
+
     @JvmStatic fun getExitHistoryStatus(): ExitHistoryStatus = ExitHistoryJob.state
     @JvmStatic fun getWatchdogStatus(): CaptureStatus = watchdogStatus
     @JvmStatic fun getCrashStatus(): CaptureStatus = status

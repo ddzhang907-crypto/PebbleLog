@@ -29,3 +29,7 @@
 同时开启 `setExitHistoryEnabled(true)` 和 `setExitTraceEnabled(true)` 后，可读取系统为本包保留的 ANR Trace（API 30+）和 Native tombstone（API 31+）。通过 `getTraceInputStream()` 分块读取最多 1 MiB，在关联的 `EXIT_TRACE` 事件中用 Base64 保留原字节。诊断加密同样适用。可用、截断、空、未提供、读取错误、拒绝访问、平台不支持使用不同状态。
 
 `eventId` 与原 `PROCESS_EXIT` 记录相同。成功数据有稳定文件标识，重复查询不会改写原件。系统暂未保留的观察单独记录，后续查询能补充新出现的数据。系统环形缓冲区可能覆盖旧 Trace。Native Trace 为平台 protobuf，测试使用本包真实退出记录逐字节比对。[平台 Trace 接口](https://developer.android.com/reference/android/app/ApplicationExitInfo#getTraceInputStream())
+
+## V03-05 事件与日志关联
+
+诊断导出显式生成私有缓存 JSONL。先筛选诊断事件，再由原有共享 Parser 为每项读取指定进程、PID 和时间窗口内的已验记录。保留最新的有限条数，单条正文截断时标记。损坏原件、丢失密钥、不可见的活跃范围和因配置上限省略的事件分别报告。仅在开启 `includeTraceData` 时附上 Trace 原始字节。[宿主接入](../engineering/V03_DIAGNOSTICS.md)

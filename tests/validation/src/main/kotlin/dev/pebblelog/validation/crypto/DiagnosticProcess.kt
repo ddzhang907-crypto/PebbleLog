@@ -55,6 +55,15 @@ open class DiagnosticProcess : ContentProvider() {
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle {
         val app = requireNotNull(context)
         val marker = requireNotNull(arg).also { require(it.matches(Regex("validation-[a-f0-9]{12}"))) }
+        if (method == "recover") {
+            val cfg = PebbleLog.Config.Builder().setEncryptionEnabled(true).build()
+            check(PebbleLog.init(app, cfg) == PebbleLog.InitResult.ENGINE_NOT_READY)
+            val until = SystemClock.elapsedRealtime() + 10000
+            while (PebbleLog.getStatistics()?.recoveryFinished != true && SystemClock.elapsedRealtime() < until) Thread.sleep(5)
+            check(PebbleLog.getStatistics()?.recoveryFinished == true)
+            check(PebbleLog.close() == PebbleLog.OperationResult.COMPLETED)
+            return Bundle()
+        }
         if (method == "native-exit") {
             val pid = Process.myPid()
             Thread({ Thread.sleep(120); Process.sendSignal(pid, 6) }, "synthetic-native-exit").start()
@@ -86,6 +95,7 @@ open class DiagnosticProcess : ContentProvider() {
             SystemClock.elapsedRealtime() < limit) Thread.sleep(5)
         check(PebbleLog.getInitializationResult() == PebbleLog.InitResult.READY)
         check(Diagnostics.getCrashStatus() == if (enabled) CaptureStatus.ACTIVE else CaptureStatus.DISABLED)
+        check(Log.i("DiagPrior", marker + "/earlier") == LogResult.ACCEPTED)
         check(Log.i("DiagPrior", marker + "/" + method) == LogResult.ACCEPTED)
         check(PebbleLog.flush(true) == PebbleLog.OperationResult.COMPLETED)
         if (method == "restore") {

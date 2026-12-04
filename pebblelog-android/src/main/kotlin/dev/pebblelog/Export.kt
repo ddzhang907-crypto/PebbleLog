@@ -7,7 +7,6 @@ import dev.pebblelog.internal.NativeBridge
 import dev.pebblelog.internal.RecordVisitor
 import java.io.File
 import java.io.IOException
-import java.io.Writer
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import org.json.JSONObject
@@ -70,9 +69,7 @@ internal object Exporter {
             (cfg.format == ExportFormat.ENCRYPTED_ORIGINAL && (cfg.process == null || cfg.fileId == null ||
                 cfg.fromTime != Long.MIN_VALUE || cfg.toTime != Long.MAX_VALUE)))
             return ExportResult(cfg, ExportStatus.INVALID_REQUEST, null, emptyList())
-        System.loadLibrary("pebblelog")
-        val root = File(app.noBackupFilesDir, "pebblelog")
-        if (root.canonicalFile != File(app.noBackupFilesDir.canonicalFile, root.name)) throw IOException("source_directory")
+        val root = sourceRoot(app)
         val destination = File(app.cacheDir, "pebblelog-exports")
         if (destination.canonicalFile != File(app.cacheDir.canonicalFile, destination.name) ||
             (!destination.isDirectory && !destination.mkdir())) throw IOException("cache_directory")
@@ -85,28 +82,43 @@ internal object Exporter {
         val partial = File(destination, "$stem.pending")
         val output = File(destination, stem + if (cfg.format == ExportFormat.JSONL) ".jsonl" else ".txt")
         if (!partial.createNewFile()) throw IOException("cache_create")
-        val coverage = mutableListOf<SegmentCoverage>()
+        val coverage: List<SegmentCoverage>
         try {
-            Snapshot().use { own ->
-                if (PebbleLog.getInitializationResult() == PebbleLog.InitResult.READY) {
-                    val barrier = PebbleLog.flush(true, 5000)
-                    if (barrier != PebbleLog.OperationResult.COMPLETED)
-                        coverage.add(SegmentCoverage(null, null, "flush_" + barrier.name.lowercase()))
-                    NativeBridge.nativeSnapshot { dir, name, descriptor, bytes ->
-                        own.dir = dir
-                        own.name = name
-                        own.length = bytes
-                        own.file = ParcelFileDescriptor.fromFd(descriptor)
-                        own.inventory = File(root, dir).list()
-                        true
-                    }
-                }
-                partial.bufferedWriter(Charsets.UTF_8).use { writer -> collect(root, cfg, own, coverage, writer) }
+            coverage = partial.bufferedWriter(Charsets.UTF_8).use { writer ->
+                visitRows(root, cfg) { line -> writer.write(line); writer.write("\n") }
             }
             if (!partial.renameTo(output)) throw IOException("cache_publish")
         } finally { partial.delete() }
         val complete = coverage.all { it.diagnostic == "complete" }
         return ExportResult(cfg, if (complete) ExportStatus.COMPLETE else ExportStatus.PARTIAL, output, coverage.toList())
+    }
+
+    internal fun sourceRoot(app: Context): File {
+        System.loadLibrary("pebblelog")
+        val root = File(app.noBackupFilesDir, "pebblelog")
+        if (root.canonicalFile != File(app.noBackupFilesDir.canonicalFile, root.name)) throw IOException("source_directory")
+        return root
+    }
+
+    internal fun visitRows(root: File, cfg: ExportConfig, emit: (String) -> Unit): List<SegmentCoverage> {
+        val coverage = mutableListOf<SegmentCoverage>()
+        Snapshot().use { own ->
+            if (PebbleLog.getInitializationResult() == PebbleLog.InitResult.READY) {
+                val barrier = PebbleLog.flush(true, 5000)
+                if (barrier != PebbleLog.OperationResult.COMPLETED)
+                    coverage.add(SegmentCoverage(null, null, "flush_" + barrier.name.lowercase()))
+                NativeBridge.nativeSnapshot { dir, name, descriptor, bytes ->
+                    own.dir = dir
+                    own.name = name
+                    own.length = bytes
+                    own.file = ParcelFileDescriptor.fromFd(descriptor)
+                    own.inventory = File(root, dir).list()
+                    true
+                }
+            }
+            collect(root, cfg, own, coverage, emit)
+        }
+        return coverage
     }
 
     private fun copyOriginal(root: File, dest: File, stem: String, cfg: ExportConfig): ExportResult {
@@ -139,7 +151,7 @@ internal object Exporter {
         } finally { temp.delete() }
     }
 
-    private fun collect(root: File, cfg: ExportConfig, own: Snapshot, coverage: MutableList<SegmentCoverage>, writer: Writer) {
+    private fun collect(root: File, cfg: ExportConfig, own: Snapshot, coverage: MutableList<SegmentCoverage>, emit: (String) -> Unit) {
         val dirs = if (root.exists()) root.list() else emptyArray()
         if (dirs == null) {
             coverage.add(SegmentCoverage(cfg.process, cfg.fileId, "directory_unreadable"))
@@ -171,7 +183,7 @@ internal object Exporter {
                 }
                 val fd = if (current) own.file?.fd ?: -1 else -1
                 coverage.add(decode(File(folder, name), fd, if (current) own.length else -1, stem, id,
-                    process, suffix == "partial.pblog", cfg, writer))
+                    process, suffix == "partial.pblog", cfg, emit))
             }
         }
         if (cfg.process != null && !processFound) coverage.add(SegmentCoverage(cfg.process, cfg.fileId, "process_missing"))
@@ -179,7 +191,7 @@ internal object Exporter {
     }
 
     private fun decode(file: File, fd: Int, limit: Long, stem: String, id: String, process: String,
-                       partial: Boolean, cfg: ExportConfig, writer: Writer): SegmentCoverage {
+                       partial: Boolean, cfg: ExportConfig, emit: (String) -> Unit): SegmentCoverage {
         var first: Long? = null
         var last: Long? = null
         var exported = 0L
@@ -194,8 +206,7 @@ internal object Exporter {
                 val line = if (cfg.format == ExportFormat.JSONL)
                     """{"process":$p,"fileId":"$id","sequence":$sequence,"wallMillis":$wall,"elapsedNanos":$elapsed,"pid":$pid,"tid":$tid,"level":$level,"source":$source,"flags":$flags,"tag":$t,"message":$m}"""
                 else "$wall $p $pid/$tid #$sequence level=$level source=$source flags=$flags $t $m"
-                writer.write(line)
-                writer.write("\n")
+                emit(line)
                 exported++
             }
             true

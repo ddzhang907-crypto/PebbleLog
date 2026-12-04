@@ -147,6 +147,70 @@ class DiagnosticRunner : Instrumentation() {
         }
     }
 
+    private fun exported(cfg: DiagnosticExportConfig): Pair<DiagnosticExportResult, List<org.json.JSONObject>> {
+        val done = java.util.concurrent.CountDownLatch(1)
+        var result: DiagnosticExportResult? = null
+        check(Diagnostics.export(targetContext, cfg) { result = it; done.countDown() })
+        check(done.await(25, java.util.concurrent.TimeUnit.SECONDS))
+        val got = requireNotNull(result)
+        val rows = got.file?.let { file ->
+            val parsed = file.useLines { lines -> lines.map { org.json.JSONObject(it) }.toList() }
+            check(file.delete())
+            parsed
+        }.orEmpty()
+        return got to rows
+    }
+
+    private fun diagnosticExport() {
+        val begin = System.currentTimeMillis()
+        val app = targetContext
+        val cfg = PebbleLog.Config.Builder().setLogcatEnabled(false).build()
+        check(PebbleLog.init(app, cfg) == PebbleLog.InitResult.ENGINE_NOT_READY)
+        val limit = SystemClock.elapsedRealtime() + 10000
+        while (PebbleLog.getInitializationResult() == PebbleLog.InitResult.ENGINE_NOT_READY &&
+            SystemClock.elapsedRealtime() < limit) Thread.sleep(5)
+        check(Log.i("DiagPrior", run + "/other-process") == LogResult.ACCEPTED && PebbleLog.close() == PebbleLog.OperationResult.COMPLETED)
+        val pid = crash(listOf("encrypted")).getValue("encrypted")
+        val proc = app.packageName + ":encryptedCrash"
+        val request = DiagnosticExportConfig(process = proc, pid = pid, fromTime = begin, maxContextRecords = 8)
+        val early = exported(request)
+        check(early.first.status == ExportStatus.PARTIAL && early.second.size == 1 &&
+            early.second.first().getJSONArray("contextGaps").length() > 0) { "early " + early.first.status + " events=" + early.first.exportedEvents + " issues=" + early.first.issues }
+        val uri = Uri.parse("content://" + app.packageName + ".encryptedcrash")
+        requireNotNull(app.contentResolver.call(uri, "recover", run, null))
+        val good = exported(request)
+        val row = good.second.single()
+        val ctx = row.getJSONArray("context")
+        check(ctx.length() == 2 && row.getLong("contextOmitted") == 0L)
+        check((0 until ctx.length()).all { ctx.getJSONObject(it).getInt("pid") == pid &&
+            ctx.getJSONObject(it).getString("process") == proc })
+        check(ctx.getJSONObject(0).getString("message") == run + "/earlier")
+        check(ctx.getJSONObject(1).getString("message") == run + "/encrypted")
+        check(!row.toString().contains("other-process"))
+        val capped = exported(request.copy(maxContextRecords = 1))
+        check(capped.first.status == ExportStatus.PARTIAL && capped.second.single().getLong("contextOmitted") == 1L)
+        val after = row.getLong("time") + 1
+        check(exported(request.copy(fromTime = after)).second.isEmpty())
+        check(exported(request.copy(maxEvents = 0)).first.status == ExportStatus.INVALID_REQUEST)
+
+        val folder = folder(proc)
+        val original = folder.listFiles()!!.single { it.name.startsWith("d-" + row.getLong("time") + "-") }
+        val corrupt = File(folder, "d-" + row.getLong("time") + "-" + java.util.UUID.randomUUID().toString().replace("-", "") + ".pdiag")
+        check(corrupt.createNewFile())
+        try {
+            val bad = original.readBytes()
+            bad[bad.lastIndex] = (bad.last().toInt() xor 1).toByte()
+            corrupt.writeBytes(bad)
+            val damaged = exported(request.copy(maxContextRecords = 0))
+            check(damaged.first.status == ExportStatus.PARTIAL && damaged.first.issues.any { it.reason == "unreadable_diagnostic" })
+            check(damaged.second.size == 1)
+        } finally { check(corrupt.delete()) }
+        check(app.packageName == "dev.pebblelog.validation.crypto")
+        java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null); deleteEntry("dev.pebblelog.frame-master.v1") }
+        val lost = exported(request.copy(maxContextRecords = 0))
+        check(lost.first.status == ExportStatus.PARTIAL && lost.first.issues.any { it.reason == "key_missing" } && lost.second.isEmpty())
+    }
+
     private fun trace(report: Bundle) {
         JournalProbe.traceBoundaries()
         val sdk = android.os.Build.VERSION.SDK_INT
@@ -202,6 +266,15 @@ class DiagnosticRunner : Instrumentation() {
             val decoded = android.util.Base64.decode(trace.getString("dataBase64"), android.util.Base64.DEFAULT)
             check(decoded.contentEquals(expected.copyOf(minOf(expected.size, 1024 * 1024))))
         }
+        val req = DiagnosticExportConfig(process = platform.processName, pid = pid, fromTime = platform.timestamp,
+            toTime = platform.timestamp, maxContextRecords = 0)
+        val metadataOnly = exported(req).second.single { it.getString("kind") == "EXIT_TRACE" }
+        check(!metadataOnly.has("dataBase64"))
+        if (expected != null && expected.isNotEmpty()) {
+            val raw = exported(req.copy(includeTraceData = true)).second.single { it.getString("kind") == "EXIT_TRACE" }
+            check(android.util.Base64.decode(raw.getString("dataBase64"), android.util.Base64.DEFAULT)
+                .contentEquals(expected.copyOf(minOf(expected.size, 1024 * 1024))))
+        }
         report.putString("trace", status + " bytes=" + trace.getInt("bytes"))
         check(PebbleLog.close() == PebbleLog.OperationResult.COMPLETED)
     }
@@ -214,6 +287,7 @@ class DiagnosticRunner : Instrumentation() {
                 "watchdog" -> watchdog()
                 "history" -> history()
                 "trace" -> trace(result)
+                "diag-export" -> diagnosticExport()
                 else -> error("unknown phase")
             }
             result.putString("diagnostics", "PASS")
