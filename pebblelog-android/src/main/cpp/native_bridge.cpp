@@ -74,7 +74,7 @@ jint write(JNIEnv* env, jclass, jint priority, jstring tag, jstring message, jin
 
 jlongArray statistics(JNIEnv* env, jclass) {
     const auto s = engineStats();
-    jlong values[26] = {
+    jlong values[28] = {
         static_cast<jlong>(s.queue.accepted), static_cast<jlong>(s.queue.written),
         static_cast<jlong>(s.queue.committed), static_cast<jlong>(s.queue.synced),
         static_cast<jlong>(s.queue.queuedRecords), static_cast<jlong>(s.queue.queuedBytes),
@@ -86,8 +86,10 @@ jlongArray statistics(JNIEnv* env, jclass) {
     values[23] = s.cleanupErrors;
     values[24] = mirrorFailures();
     values[25] = static_cast<jlong>(s.queue.truncated);
-    jlongArray array = env->NewLongArray(26);
-    if (array) env->SetLongArrayRegion(array, 0, 26, values);
+    values[26] = static_cast<jlong>(s.queue.peakRecords);
+    values[27] = static_cast<jlong>(s.queue.peakBytes);
+    jlongArray array = env->NewLongArray(28);
+    if (array) env->SetLongArrayRegion(array, 0, 28, values);
     return array;
 }
 

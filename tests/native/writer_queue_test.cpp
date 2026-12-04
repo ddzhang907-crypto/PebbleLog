@@ -102,9 +102,11 @@ void backpressure(QueueLimits limits) {
     auto s = q.stats();
     CHECK(s.accepted == 5 && s.written == 0 && s.queuedBytes == 8 && s.queuedRecords == 4);
     CHECK(s.activeControls == 1 && s.fullByPriority[3] == 1 && s.fullByPriority[7] == 1);
+    CHECK(s.peakRecords == 4 && s.peakBytes == 8);
     sink.gate.resume();
     CHECK(q.close(deadline()) == F::Completed);
     CHECK(q.offer(record(4, &value)) == kClosed);
+    CHECK(q.stats().peakRecords == 4 && q.stats().peakBytes == 8);
     const uint8_t levels[] = {4, 4, 5, 6, 5};
     CHECK(sink.records.size() == 5 && sink.records[1].value == 'X');
     for (size_t i = 0; i < 5; ++i) {

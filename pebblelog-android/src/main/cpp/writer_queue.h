@@ -26,7 +26,7 @@ enum class FlushResult { Completed = 0, Scheduled = 1, Busy = 2, Timeout = 3, Cl
 struct QueueStats {
     uint64_t accepted, written, committed, synced, truncated;
     uint64_t fullByPriority[8];
-    size_t queuedRecords, queuedBytes, activeControls;
+    size_t queuedRecords, queuedBytes, activeControls, peakRecords, peakBytes;
     bool failed, closing;
 };
 

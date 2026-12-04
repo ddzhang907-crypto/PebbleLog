@@ -1,0 +1,28 @@
+plugins { id 'com.android.application' }
+apply from: rootProject.file('gradle/android-common.gradle')
+def mode = providers.gradleProperty('benchMode').getOrElse('measure')
+if (!(mode in ['measure','plain','sdk'])) throw new GradleException('Unknown benchmark mode')
+
+android {
+    namespace = 'dev.pebblelog.benchmark'
+    defaultConfig {
+        applicationId = 'dev.pebblelog.benchmark'
+        targetSdk = 37
+        versionCode = 1
+        versionName = '1'
+    }
+    sourceSets.main.java.setSrcDirs(["src/$mode/java"])
+    buildTypes.release {
+        minifyEnabled = true
+        signingConfig = signingConfigs.debug
+        proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'benchmark-rules.pro'
+    }
+}
+dependencies {
+    implementation 'org.jetbrains.kotlin:kotlin-stdlib:2.2.10'
+    if (mode != 'plain') implementation project(':pebblelog-android')
+    if (mode == 'measure') {
+        implementation files(rootProject.file('artifacts/benchmark-deps/mars-xlog-1.2.5.aar'),
+                             rootProject.file('artifacts/benchmark-deps/logan-1.2.4.aar'))
+    }
+}

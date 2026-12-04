@@ -1,0 +1,4 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application android:label="PebbleLog benchmark" />
+    <instrumentation android:name=".BenchRunner" android:targetPackage="dev.pebblelog.benchmark" />
+</manifest>

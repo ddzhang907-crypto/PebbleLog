@@ -165,6 +165,8 @@ object PebbleLog {
         val cleanupErrors get() = data[23]
         val logcatFailures get() = data[24]
         val truncatedRecords get() = data[25]
+        val peakQueuedRecords get() = data.getOrElse(26) { 0L }
+        val peakQueuedBytes get() = data.getOrElse(27) { 0L }
         fun queueFull(priority: Int): Long = if (priority in 2..7) data[15 + priority] else 0
     }
 

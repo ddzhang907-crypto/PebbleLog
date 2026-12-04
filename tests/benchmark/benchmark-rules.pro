@@ -1,0 +1,2 @@
+-keep class com.tencent.mars.xlog.** { *; }
+-keep class com.dianping.logan.** { *; }

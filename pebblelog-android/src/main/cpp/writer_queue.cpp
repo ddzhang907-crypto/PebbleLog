@@ -124,6 +124,8 @@ int WriterQueue::offer(const RecordView& input, uint64_t* acceptedSequence) {
         if (record.flags & kTruncated) ++stats_.truncated;
         ++stats_.queuedRecords;
         stats_.queuedBytes += record.tagSize + record.messageSize;
+        if (stats_.queuedRecords > stats_.peakRecords) stats_.peakRecords = stats_.queuedRecords;
+        if (stats_.queuedBytes > stats_.peakBytes) stats_.peakBytes = stats_.queuedBytes;
     }
 #ifdef PEBBLELOG_QUEUE_TEST
     if (hooks.afterPublish) hooks.afterPublish(hooks.context, sequence);
