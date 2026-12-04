@@ -34,6 +34,8 @@ if (providers.gradleProperty('pebblelogDeliveryEvaluation').isPresent()) {
 }
 
 if (providers.gradleProperty('pebblelogValidation').isPresent()) {
+    include ':system-peer'
+    project(':system-peer').projectDir = file('tests/system/peer')
     include ':system-host'
     project(':system-host').projectDir = file('tests/system/host')
     include ':validation'

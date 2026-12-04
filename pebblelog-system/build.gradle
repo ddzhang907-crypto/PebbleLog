@@ -3,4 +3,7 @@ apply from: rootProject.file('gradle/android-common.gradle')
 
 android { namespace = 'dev.pebblelog.system' }
 
-dependencies { testImplementation 'junit:junit:4.13.2' }
+dependencies {
+    api project(':pebblelog-android')
+    testImplementation 'junit:junit:4.13.2'
+}

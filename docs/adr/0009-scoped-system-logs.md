@@ -6,4 +6,6 @@
 
 `SystemLogScope` 固定一个来源包、PID、缓冲区、标签和事件代码集合。读取器向平台逐项传入 UID、PID、起时、单缓冲区及标签过滤，再复核每行的时间、PID 和标签。接受精确匹配的 `PB_EVENT CODE`，未知正文、附加字段和超过 320 字符的整行直接丢弃。宿主选用非敏感稳定代码，最多 32 项。每次最多 60 秒、256 条。
 
+前台宿主调用 `SystemCapture.request(activity, scope, sourceMessenger)` 显示逐次同意框。协作来源接收 `WHAT_CHALLENGE` 后把 `PB_CHALLENGE <nonce>` 写入约定标签；只有命中操作系统限定的 UID/PID 和包范围才开始接收 `PB_EVENT <CODE>`。仅本次 `CaptureSession` 有效，离开页面、对方进程死亡、撤权、超时或达条数均停。普通宿主不调用系统权限对话框。核心入口 `SystemEventWriter` 写来源 6，遵守存储策略且不做 Logcat 镜像。保留采集端自身记录 PID/TID，归一正文单列来源 UID、PID、TID、时间、缓冲区及事件代码。
+
 排除默认启用整机采集或由 SDK 发起普通运行时授权请求的设计。设备策略、发行渠道与 Android 版本都会影响实际结果。[Android 权限参考](https://developer.android.com/reference/android/Manifest.permission#READ_LOGS) · [AOSP 日志访问](https://source.android.com/docs/core/tests/debug/understanding-logging)

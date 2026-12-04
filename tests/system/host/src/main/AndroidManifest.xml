@@ -1,5 +1,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.READ_LOGS" />
-    <application android:label="PebbleLog synthetic host" android:allowBackup="false" />
+    <uses-permission android:name="dev.pebblelog.systemfixture.BIND" />
+    <queries><package android:name="dev.pebblelog.systemfixture.peer" /></queries>
+    <application android:label="PebbleLog synthetic host" android:allowBackup="false">
+        <activity android:name=".ConsentActivity" android:exported="false" />
+    </application>
     <instrumentation android:name=".SystemRunner" android:targetPackage="dev.pebblelog.systemfixture.host" />
 </manifest>

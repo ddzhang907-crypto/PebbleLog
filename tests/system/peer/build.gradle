@@ -1,0 +1,17 @@
+plugins { id 'com.android.application' }
+apply from: rootProject.file('gradle/android-common.gradle')
+
+android {
+    namespace = 'dev.pebblelog.systemfixture.peer'
+    defaultConfig {
+        applicationId = 'dev.pebblelog.systemfixture.peer'
+        targetSdk = 37
+        versionCode = 1
+        versionName = '1'
+    }
+    buildTypes.release {
+        minifyEnabled = true
+        signingConfig = signingConfigs.debug
+        proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+    }
+}

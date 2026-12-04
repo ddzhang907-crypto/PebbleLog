@@ -23,6 +23,8 @@ flowchart LR
     ProcessLog["当前进程 Java / NDK liblog"] --> Hook["可选进程 Logger · API 30+"]
     Hook -->|"默认转发"| Logcat
     Hook -->|"通过规则 · 来源 3 · 尝试入队"| Queue
+    Authorized["可选系统扩展 · 同意及平台授权"] -->|"限制 UID、PID、缓冲区、标签"| Verify["活来源挑战与事件白名单"]
+    Verify -->|"来源 6 · 仅归一事件"| Queue
     Queue --> Writer["Writer · v1 帧"]
     Writer -->|"默认 v1"| Store["私有 mmap 段"]
     Writer -->|"启用编解码"| Codec["v2 · 可选 LZ4 / AES-GCM"] --> Store

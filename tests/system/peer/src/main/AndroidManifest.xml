@@ -1,0 +1,6 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <permission android:name="dev.pebblelog.systemfixture.BIND" android:protectionLevel="signature" />
+    <application android:label="PebbleLog synthetic source" android:allowBackup="false">
+        <service android:name=".SyntheticSource" android:exported="true" android:permission="dev.pebblelog.systemfixture.BIND" />
+    </application>
+</manifest>

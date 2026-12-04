@@ -74,7 +74,7 @@ jint closeStorage(JNIEnv*, jclass, jlong timeout) {
 
 jint write(JNIEnv* env, jclass, jint priority, jstring tag, jstring message, jint source) {
     constexpr jint javaSource = 1;
-    if (priority < 2 || priority > 7 || source != javaSource || tag == nullptr || message == nullptr ||
+    if (priority < 2 || priority > 7 || (source != javaSource && source != 6) || tag == nullptr || message == nullptr ||
         env->GetStringLength(tag) == 0) return kInvalidArgument;
     const uint32_t limit = __atomic_load_n(&messageLimit, __ATOMIC_ACQUIRE);
     if (limit == 0) return kNotReady;
@@ -89,6 +89,8 @@ jint write(JNIEnv* env, jclass, jint priority, jstring tag, jstring message, jin
 #else
     const uint16_t flags = (encodedMessage.truncated ? kTruncated : 0) |
                            (encodedTag.replaced || encodedMessage.replaced ? kReplaced : 0);
+    if (source == 6) return writeCaptured(priority, source, flags, encodedTag.data, encodedTag.size,
+                                          encodedMessage.data, encodedMessage.size);
     return writeEngine(priority, source, flags, encodedTag.data, encodedTag.size,
                        encodedMessage.data, encodedMessage.size);
 #endif
