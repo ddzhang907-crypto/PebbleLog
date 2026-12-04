@@ -156,4 +156,13 @@ As each capability is implemented, add tests for:
 
 设置 `ANDROID_HOME` 后，可执行 `./tests/native/run-android.ps1 -Serial @('emulator-5554','emulator-5556')`。替换为实际模拟器序列号。脚本采用项目锁定的 NDK/CMake 构建独立 C++ 用例，在选定设备上运行，按 ABI、实际页大小保存日志到 `artifacts/test-runs/native-*`。
 
+### v0.1 已测设备
+
+| 平台 | 已执行内容 | 运行证据编号 |
+|---|---|---|
+| API 23、29、30、31 的 4 KB x86_64 AVD | 普通应用存储、5 项 Debug、9 项 contract、R8、独立 Native 用例；混合 AAR 宿主以两种方式链接并回读 | `verify-20261204-214658-430-full`、`verify-20261204-215018-511-full`、`verify-20261204-215207-341-full`、`verify-20261204-213126-409-full` |
+| API 34 的 4 KB、API 35 的 16 KB AVD | 上述套件及虚拟机间双向传输、回读各自产生的轮转文件 | `cross-pages-97a168d0ab26` |
+| API 30 Google APIs x86 的 ARMv7 转译、API 35 的 ARM64 转译 | 分别指定安装 ABI，由实际加载库报告架构，R8 宿主的 C/C++/Java/Kotlin 共写、回读成功 | `V01-12-arm32`、`V01-12-host-20261204-214848-276` |
+| 实体 ARM64、OEM 客户设备 | BLOCKED。本次设备范围为电脑模拟器 | 现场兼容性待负责人安排 |
+
 H2 的工程 Smoke 验证库加载。V01-05 起，`full` 同时执行 mmap 跨窗、封存重开、ENOSPC 有效前缀及句柄回收，并在 Debug/R8 冷启动检查 Java/Kotlin 真实入队和同步 Flush。双环境轮转、强杀恢复和交叉读档按各自切片记录。完成 Native 测试构建后，用 `tests/native/cross-pages.ps1 -FourKb <4KB序列号> -SixteenKb <16KB序列号>` 在每端新建轮转段并传至另一端。`tests/native-delivery/verify.ps1 -Product -AllReportedAbis -Serial <模拟器序列号>` 对平台声明支持的产品 ABI 分别安装并启动 R8 宿主，使用实际加载库的 ABI 验证 Java/Kotlin/C/C++ 的共写回读。需要验收时缺少匹配设备或组件记 `BLOCKED`，实测段对齐、打包、加载或数据校验不合格记 `FAIL`。三层均有通过证据后才能将完整页面兼容性标为 `PASS`。
