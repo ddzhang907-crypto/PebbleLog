@@ -104,7 +104,7 @@ EngineStats engineStats() {
     return {current->queue.stats(), current->recovery, current->store.cleanupErrors()};
 }
 
-bool startEngine(const char* root, size_t maxFileBytes, uint64_t maxStorageBytes, uint32_t retentionDays, uint32_t features) {
+bool startEngine(const char* root, size_t maxFileBytes, uint64_t maxStorageBytes, uint32_t retentionDays, uint32_t features, const uint8_t* descriptor) {
     Guard launch(starting);
     {
         Lease active;
@@ -121,7 +121,7 @@ bool startEngine(const char* root, size_t maxFileBytes, uint64_t maxStorageBytes
     queueSettings(records, bytes, interval);
     const QueueLimits limits{records, bytes, records / 16 < 256 ? records / 16 : 256,
         bytes / 16 < 256 * 1024 ? bytes / 16 : 256 * 1024, 8, interval};
-    const bool ready = s && processName(process) && s->store.open(root, process, maxFileBytes, maxStorageBytes, retentionDays, features) &&
+    const bool ready = s && processName(process) && s->store.open(root, process, maxFileBytes, maxStorageBytes, retentionDays, features, descriptor) &&
                        s->queue.start(limits, s->store.sink());
     {
         Guard lock(registry);

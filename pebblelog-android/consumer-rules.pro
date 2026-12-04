@@ -8,6 +8,10 @@
     public boolean onSnapshot(java.lang.String,java.lang.String,int,long);
 }
 
+-keep,allowoptimization class dev.pebblelog.internal.FrameCrypto {
+    public static int transform(boolean,byte[],byte[],byte[],byte[]);
+}
+
 # JNI_OnLoad looks up this class and registers these exact JVM descriptors.
 -keep,allowoptimization class dev.pebblelog.internal.NativeSmoke {
     public static native java.lang.String buildInfo();
@@ -18,7 +22,7 @@
 -keep,allowoptimization class dev.pebblelog.internal.NativeBridge {
     public static native int nativeInit(byte[]);
     public static native boolean nativeConfigure(int[], java.lang.String[], int[]);
-    public static native boolean nativeOpen(java.lang.String, int, long, int, int);
+    public static native boolean nativeOpen(java.lang.String, int, long, int, int, byte[]);
     public static native int nativeFlush(boolean, long);
     public static native long[] nativeStats();
     public static native boolean nativeSnapshot(dev.pebblelog.internal.SnapshotVisitor);

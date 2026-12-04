@@ -1,5 +1,7 @@
 """Run optimized, synthetic validation phases on explicitly selected emulators."""
 import argparse
+import base64
+import re
 import os
 from pathlib import Path
 import subprocess
@@ -21,7 +23,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--serial", action="append", required=True)
     parser.add_argument("--offline", action="store_true")
-    parser.add_argument("--suite", choices=["keys"], default="keys")
+    parser.add_argument("--suite", choices=["keys", "frames"], default="keys")
     args = parser.parse_args()
     if any(not s.startswith("emulator-") or not s[9:].isdigit() for s in args.serial):
         parser.error("Each target must be an explicit emulator serial")
@@ -39,13 +41,21 @@ def main():
         assert device("shell", "getprop", "ro.kernel.qemu").strip() == "1"
         api = device("shell", "getprop", "ro.build.version.sdk").strip()
         assert "Success" in device("install", "-r", str(apk))
+        runner = "KeyRunner" if args.suite == "keys" else "CryptoRunner"
         for phase in ("create", "read"):
             device("shell", "am", "force-stop", PACKAGE)
-            result = device("shell", "am", "instrument", "-w", "-e", "phase", phase, PACKAGE + "/.KeyRunner")
+            result = device("shell", "am", "instrument", "-w", "-e", "phase", phase,
+                            "-e", "run", folder.name, PACKAGE + "/." + runner)
             (folder / f"{serial}-{phase}.log").write_text(result, encoding="utf-8")
-            if "keys=PASS" not in result or "INSTRUMENTATION_CODE: -1" not in result:
+            if args.suite + "=PASS" not in result or "INSTRUMENTATION_CODE: -1" not in result:
                 raise RuntimeError(result)
-        print(f"{serial} API {api} PASS Keystore create/restart/unwrap/tamper/loss", flush=True)
+            sample = re.search(r"INSTRUMENTATION_RESULT: sample=([A-Za-z0-9+/=]+)", result)
+            if sample:
+                (folder / f"{serial}-encrypted.pblog").write_bytes(base64.b64decode(sample[1], validate=True))
+        if args.suite == "frames":
+            lines = device("logcat", "-d", "-s", "PebbleSec:I")
+            assert folder.name + "/control" in lines and folder.name + "/private/" not in lines
+        print(f"{serial} API {api} PASS {args.suite}", flush=True)
 
 
 if __name__ == "__main__":

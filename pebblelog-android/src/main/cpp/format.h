@@ -4,10 +4,12 @@
 namespace pebblelog::format {
 
 constexpr size_t kBatchTarget = 65536;
-constexpr size_t kMaxHeader = 68 + UINT8_MAX;
+constexpr size_t kDescriptorBytes = 76, kPlainMaxHeader = 68 + UINT8_MAX;
+constexpr size_t kMaxHeader = kPlainMaxHeader + kDescriptorBytes;
 constexpr size_t kFrameHeader = 40, kFrameTail = 8, kRecordHeader = 52;
 constexpr size_t kMaxPayload = kRecordHeader + kMaxTagBytes + kMaxMessageBytes;
-constexpr uint32_t kLz4 = 1;
+constexpr uint32_t kLz4 = 1, kAesGcm = 2, kFeatures = kLz4 | kAesGcm;
+constexpr size_t kNonceBytes = 12, kAuthBytes = 16;
 constexpr size_t kBlockHeader = 40, kBlockOverhead = kBlockHeader + kFrameTail;
 constexpr size_t kMaxInnerFrame = kFrameHeader + kMaxPayload + kFrameTail;
 
@@ -19,13 +21,19 @@ struct FileInfo {
     const uint8_t* process;
     size_t processSize;
     uint32_t features = 0;
+    const uint8_t* descriptor = nullptr;
 };
 
 enum class ScanResult {
     Complete, EmptyTail, Pending, Truncated, UnknownVersion, InvalidHeader,
     InvalidFrame, InvalidRecord, BadChecksum, BadCommit, BadSequence, VisitorFailed,
-    DecompressionFailed, OutOfMemory
+    DecompressionFailed, OutOfMemory, KeyRequired, KeyMissing, KeyRejected, KeyUnavailable, AuthenticationFailed
 };
+using Transform = ScanResult (*)(bool encrypt, const uint8_t* file, size_t fileSize,
+    const uint8_t* envelope, size_t envelopeSize, const uint8_t* input, size_t inputSize,
+    uint8_t* output, size_t outputSize);
+// Installed at JNI library load. Standalone readers report key_required.
+void installTransform(Transform transform);
 const char* label(ScanResult result);
 uint32_t crc32c(const uint8_t* bytes, size_t size);
 bool validUtf8(const uint8_t* bytes, size_t size);
@@ -43,6 +51,7 @@ struct Block {
     Block& operator=(const Block&) = delete;
 };
 bool encodeBlock(const uint8_t* frame, size_t length, uint32_t features, Block& out);
+bool encryptBlock(Block& block, const uint8_t* file, size_t fileSize);
 
 using AcceptFrame = bool (*)(void*, const uint8_t*, size_t);
 using VisitRecord = bool (*)(void*, const RecordView&);
@@ -69,6 +78,7 @@ struct Cursor {
     size_t offset = 0, verifiedZeros = 0;
     uint64_t nextSequence = 0, nextFrame = 0;
     uint32_t features = 0;
+    size_t headerSize = 0;
 };
 ScanResult scan(const uint8_t* data, size_t size, Cursor& cursor, size_t byteBudget,
                 VisitRecord visit = nullptr, void* context = nullptr);

@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.22.1)
 project(pebblelog LANGUAGES C CXX)
 add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../../../../third_party/lz4" lz4)
 
-add_library(pebblelog SHARED native_bridge.cpp native_smoke.cpp utf8.cpp writer_queue.cpp format.cpp
+add_library(pebblelog SHARED native_bridge.cpp crypto_jni.cpp native_smoke.cpp utf8.cpp writer_queue.cpp format.cpp
     segment_store.cpp recovery.cpp retention.cpp engine.cpp segment_reader_jni.cpp policy.cpp policy_jni.cpp public_log.cpp)
 target_include_directories(pebblelog PUBLIC include)
 target_link_options(pebblelog PRIVATE "-Wl,--exclude-libs,ALL")

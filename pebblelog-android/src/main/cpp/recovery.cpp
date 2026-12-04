@@ -66,7 +66,9 @@ void recoverFile(int dir, int fd, const char* name, const char* process, Recover
     if (munmap(mapping, n)) { ++report.errors; return; }
     if (!owned) { ++report.unknown; return; }
     if (result == format::ScanResult::Pending) return;
-    if (result == format::ScanResult::OutOfMemory) { ++report.errors; return; }
+    if (result == format::ScanResult::OutOfMemory || result == format::ScanResult::KeyRequired ||
+        result == format::ScanResult::KeyMissing || result == format::ScanResult::KeyRejected ||
+        result == format::ScanResult::KeyUnavailable) { ++report.errors; return; }
     const bool intact = result == format::ScanResult::Complete || result == format::ScanResult::EmptyTail;
     char sealed[128];
     snprintf(sealed, sizeof(sealed), "%s%s", stem, intact ? ".pblog" : ".partial.pblog");

@@ -2,18 +2,20 @@ package dev.pebblelog
 
 import android.content.Context
 import android.os.Looper
+import dev.pebblelog.internal.FrameCrypto
+import dev.pebblelog.internal.FrameKeyException
 import dev.pebblelog.internal.NativeBridge
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 object PebbleLog {
-    enum class InitResult { READY, ENGINE_NOT_READY, NATIVE_LOAD_FAILED, INVALID_ARGUMENT, STORAGE_FAILED, CLOSING, CLOSED, CONFIG_CONFLICT, LOGCAT_ONLY, DISABLED }
+    enum class InitResult { READY, ENGINE_NOT_READY, NATIVE_LOAD_FAILED, INVALID_ARGUMENT, STORAGE_FAILED, CLOSING, CLOSED, CONFIG_CONFLICT, LOGCAT_ONLY, DISABLED, ENCRYPTION_UNAVAILABLE }
 
     enum class OperationResult { COMPLETED, SCHEDULED, BUSY, TIMEOUT, CLOSED, FAILED }
 
     internal data class Options(
         val fileSize: Int = 8 * 1024 * 1024, val storageSize: Long = 64L * 1024 * 1024,
-        val days: Int = 7, val compression: Boolean = false, val minimum: Int = 0, val mirror: Boolean = true, val storage: Boolean = true,
+        val days: Int = 7, val compression: Boolean = false, val encryption: Boolean = false, val minimum: Int = 0, val mirror: Boolean = true, val storage: Boolean = true,
         val records: Int = 8192, val bytes: Int = 4 * 1024 * 1024, val interval: Int = 1000,
         val exact: Map<String, Int> = emptyMap(), val prefixes: Map<String, Int> = emptyMap()
     )
@@ -21,6 +23,7 @@ object PebbleLog {
     class Config private constructor(internal val options: Options) {
         class Builder {
             private var options = Options()
+            fun setEncryptionEnabled(enabled: Boolean) = apply { options = options.copy(encryption = enabled) }
             fun setCompressionEnabled(enabled: Boolean) = apply { options = options.copy(compression = enabled) }
             fun setMaxFileSize(bytes: Int) = apply { options = options.copy(fileSize = bytes) }
             fun setMaxStorageSize(bytes: Long) = apply { options = options.copy(storageSize = bytes) }
@@ -37,11 +40,12 @@ object PebbleLog {
             fun setTagPrefixLevel(prefix: String?, level: Int) = apply {
                 options = options.copy(prefixes = options.prefixes + (prefix.orEmpty() to level))
             }
-            fun build(): Config = Config(options)
+            fun build(): Config = Config(if (options.encryption) options.copy(mirror = false) else options)
         }
 
         internal fun valid(): Boolean = with(options) {
-            fileSize >= 328102 + (if (compression) 48 else 0) && storageSize >= fileSize && days in 1..36500 &&
+            (!encryption || storage) && fileSize >= 328102 + (if (compression || encryption) 48 else 0) +
+                (if (encryption) 104 else 0) && storageSize >= fileSize && days in 1..36500 &&
                 (minimum == 0 || minimum in 2..8) && records in 1..65536 && bytes in 1..64 * 1024 * 1024 &&
                 interval in 1..60000 && exact.size + prefixes.size <= 64 &&
                 (exact.entries + prefixes.entries).all { (tag, level) ->
@@ -122,13 +126,21 @@ object PebbleLog {
         opening = true
         val worker = Runnable {
             val result = try {
-                if (NativeBridge.nativeOpen(app.noBackupFilesDir.absolutePath, config.options.fileSize, config.options.storageSize, config.options.days, if (config.options.compression) 1 else 0))
-                    InitResult.READY else InitResult.STORAGE_FAILED
+                val root = app.noBackupFilesDir
+                val descriptor = if (config.options.encryption) FrameCrypto.begin(root) else null
+                val features = (if (config.options.compression) 1 else 0) or (if (descriptor != null) 2 else 0)
+                if (NativeBridge.nativeOpen(root.absolutePath, config.options.fileSize, config.options.storageSize,
+                        config.options.days, features, descriptor)) InitResult.READY else InitResult.STORAGE_FAILED
+            } catch (_: FrameKeyException) {
+                InitResult.ENCRYPTION_UNAVAILABLE
+            } catch (_: OutOfMemoryError) {
+                if (config.options.encryption) InitResult.ENCRYPTION_UNAVAILABLE else InitResult.STORAGE_FAILED
             } catch (_: RuntimeException) {
                 InitResult.STORAGE_FAILED
             } catch (_: LinkageError) {
                 InitResult.NATIVE_LOAD_FAILED
             }
+            if (result != InitResult.READY && config.options.encryption) FrameCrypto.end()
             // @JvmStatic synchronized init uses the JVM class monitor.
             synchronized(PebbleLog::class.java) {
                 initialization = result
@@ -147,7 +159,7 @@ object PebbleLog {
         }
     }
 
-    class Statistics internal constructor(private val data: LongArray) {
+    class Statistics internal constructor(private val data: LongArray, val lastEncryptionError: String?) {
         val lastAccepted get() = data[0]
         val lastWritten get() = data[1]
         val lastCommitted get() = data[2]
@@ -178,7 +190,8 @@ object PebbleLog {
 
     @JvmStatic
     fun getStatistics(): Statistics? = try {
-        if (initialization == null) null else Statistics(NativeBridge.nativeStats())
+        if (initialization == null) null else Statistics(NativeBridge.nativeStats(),
+            if (activeConfig?.options?.encryption == true) FrameCrypto.lastWriteError else null)
     } catch (_: LinkageError) { null }
 
     private fun operation(value: Int) = when (value) {
@@ -205,6 +218,7 @@ object PebbleLog {
 
     private fun finishClose(result: OperationResult) {
         synchronized(PebbleLog::class.java) {
+            if (result != OperationResult.TIMEOUT) FrameCrypto.end()
             closeRunning = false
             initialization = if (result == OperationResult.TIMEOUT) InitResult.CLOSING else InitResult.CLOSED
         }
@@ -241,7 +255,7 @@ object PebbleLog {
         val config = activeConfig ?: return LogResult.NOT_READY
         if (priority < config.minimumFor(tag, activeMinimum)) return LogResult.FILTERED
         if (opening) return LogResult.NOT_READY
-        if (state == InitResult.DISABLED ||
+        if (state == InitResult.DISABLED || state == InitResult.ENCRYPTION_UNAVAILABLE ||
             ((state == InitResult.NATIVE_LOAD_FAILED || state == InitResult.STORAGE_FAILED) && !config.options.mirror))
             return LogResult.UNAVAILABLE
         return LogResult.ACCEPTED

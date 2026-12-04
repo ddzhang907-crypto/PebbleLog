@@ -1,6 +1,7 @@
 #include "ingress.h"
 #include "engine.h"
 #include "policy.h"
+#include "format.h"
 
 namespace pebblelog {
 namespace {
@@ -29,10 +30,17 @@ jint initialize(JNIEnv* env, jclass, jbyteArray config) {
 #endif
 }
 
-jboolean openStorage(JNIEnv* env, jclass, jstring path, jint maxFileBytes, jlong maxStorageBytes, jint retentionDays, jint features) {
+jboolean openStorage(JNIEnv* env, jclass, jstring path, jint maxFileBytes, jlong maxStorageBytes, jint retentionDays, jint features, jbyteArray wrapped) {
     char root[PATH_MAX];
+    uint8_t descriptor[format::kDescriptorBytes];
+    if (((features & format::kAesGcm) != 0) != (wrapped != nullptr)) return false;
+    if (wrapped) {
+        if (env->GetArrayLength(wrapped) != sizeof(descriptor)) return false;
+        env->GetByteArrayRegion(wrapped, 0, sizeof(descriptor), reinterpret_cast<jbyte*>(descriptor));
+        if (env->ExceptionCheck()) { env->ExceptionClear(); return false; }
+    }
     return maxFileBytes > 0 && maxStorageBytes >= maxFileBytes && retentionDays > 0 && readPath(env, path, root) &&
-           startEngine(root, static_cast<size_t>(maxFileBytes), static_cast<uint64_t>(maxStorageBytes), retentionDays, static_cast<uint32_t>(features));
+           startEngine(root, static_cast<size_t>(maxFileBytes), static_cast<uint64_t>(maxStorageBytes), retentionDays, static_cast<uint32_t>(features), wrapped ? descriptor : nullptr);
 }
 
 uint64_t deadline(jlong millis) {
@@ -96,7 +104,7 @@ jlongArray statistics(JNIEnv* env, jclass) {
 const JNINativeMethod methods[] = {
     {"nativeInit", "([B)I", reinterpret_cast<void*>(initialize)},
     {"nativeConfigure", "([I[Ljava/lang/String;[I)Z", reinterpret_cast<void*>(configure)},
-    {"nativeOpen", "(Ljava/lang/String;IJII)Z", reinterpret_cast<void*>(openStorage)},
+    {"nativeOpen", "(Ljava/lang/String;IJII[B)Z", reinterpret_cast<void*>(openStorage)},
     {"nativeFlush", "(ZJ)I", reinterpret_cast<void*>(flushStorage)},
     {"nativeStats", "()[J", reinterpret_cast<void*>(statistics)},
     {"nativeClose", "(J)I", reinterpret_cast<void*>(closeStorage)},
@@ -114,7 +122,7 @@ extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void*) {
     JNIEnv* env = nullptr;
     if (vm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6) != JNI_OK) return JNI_ERR;
     bool registered = registerMethods(env, "dev/pebblelog/internal/NativeBridge", methods) &&
-                      registerSmoke(env);
+                      registerSmoke(env) && registerCrypto(vm, env);
 #ifdef PEBBLELOG_CONTRACT_TEST
     registered = registered && registerCapture(env);
 #endif

@@ -6,6 +6,7 @@
 namespace pebblelog::format {
 namespace {
 
+Transform transform = nullptr;
 constexpr uint16_t kVersion = 1;
 constexpr size_t kHeaderPrefix = 64;
 struct CrcTable {
@@ -132,33 +133,48 @@ ScanResult scanBlock(const uint8_t* p, size_t available, Cursor& cursor, VisitRe
     if (available < kBlockHeader) return ScanResult::Truncated;
     if (memcmp(p, "PBL2", 4)) return ScanResult::InvalidFrame;
     if (u16(p + 4) != 2) return ScanResult::UnknownVersion;
-    if (u16(p + 6) != kBlockHeader || u32(p + 36)) return ScanResult::InvalidFrame;
     const uint32_t codec = u32(p + 24), raw = u32(p + 28), stored = u32(p + 32);
     if (codec & ~cursor.features) return ScanResult::UnknownVersion;
-    if (raw < kFrameHeader + kFrameTail || raw > kMaxInnerFrame || !stored ||
-        (codec ? stored >= raw : stored != raw)) return ScanResult::InvalidFrame;
-    const size_t total = kBlockOverhead + stored;
+    const bool encrypted = (cursor.features & kAesGcm) != 0;
+    const size_t head = kBlockHeader + (encrypted ? kNonceBytes : 0);
+    if (u16(p + 6) != head || u32(p + 36) || (codec & kAesGcm) != (cursor.features & kAesGcm))
+        return ScanResult::InvalidFrame;
+    const size_t tag = encrypted ? kAuthBytes : 0;
+    if (raw < kFrameHeader + kFrameTail || raw > kMaxInnerFrame || stored <= tag)
+        return ScanResult::InvalidFrame;
+    const size_t plain = stored - tag;
+    if ((codec & kLz4) ? plain >= raw : plain != raw) return ScanResult::InvalidFrame;
+    const size_t total = head + stored + kFrameTail;
     if (total > available) return ScanResult::Truncated;
-    const uint8_t* payload = p + kBlockHeader;
+    const uint8_t* payload = p + head;
     if (memcmp(payload + stored + 4, "CMIT", 4)) return ScanResult::BadCommit;
-    if (u32(payload + stored) != crc32c(p, kBlockHeader + stored)) return ScanResult::BadChecksum;
+    if (u32(payload + stored) != crc32c(p, head + stored)) return ScanResult::BadChecksum;
     if (u64(p + 8) != cursor.nextFrame || u64(p + 16) != cursor.nextSequence) return ScanResult::BadSequence;
-    uint8_t* expanded = nullptr;
-    if (codec == kLz4) {
-        expanded = static_cast<uint8_t*>(malloc(raw));
-        if (!expanded) return ScanResult::OutOfMemory;
-        if (LZ4_decompress_safe(reinterpret_cast<const char*>(payload), reinterpret_cast<char*>(expanded),
-                                static_cast<int>(stored), static_cast<int>(raw)) != static_cast<int>(raw)) {
-            free(expanded);
+    Block decoded, expanded;
+    if (encrypted) {
+        if (!transform) return ScanResult::KeyRequired;
+        const auto* file = p - cursor.offset;
+        const auto* descriptor = file + cursor.headerSize - 4 - kDescriptorBytes;
+        if (memcmp(p + kBlockHeader, descriptor, 4) || memcmp(p + kBlockHeader + 4, p + 8, 8))
+            return ScanResult::AuthenticationFailed;
+        decoded.data = static_cast<uint8_t*>(malloc(plain));
+        if (!decoded.data) return ScanResult::OutOfMemory;
+        const auto result = transform(false, file, cursor.headerSize, p, head, payload, stored, decoded.data, plain);
+        if (result != ScanResult::Complete) return result;
+        payload = decoded.data;
+    }
+    if (codec & kLz4) {
+        expanded.data = static_cast<uint8_t*>(malloc(raw));
+        if (!expanded.data) return ScanResult::OutOfMemory;
+        if (LZ4_decompress_safe(reinterpret_cast<const char*>(payload), reinterpret_cast<char*>(expanded.data),
+                                static_cast<int>(plain), static_cast<int>(raw)) != static_cast<int>(raw))
             return ScanResult::DecompressionFailed;
-        }
-        payload = expanded;
+        payload = expanded.data;
     }
     Cursor inner = cursor;
     inner.offset = 0;
     const auto result = u32(payload + 32) == raw - kFrameHeader - kFrameTail ?
         scanFrame(payload, raw, inner, visit, context) : ScanResult::InvalidFrame;
-    free(expanded);
     if (result == ScanResult::Complete) {
         cursor.offset += total;
         cursor.nextSequence = inner.nextSequence;
@@ -168,29 +184,49 @@ ScanResult scanBlock(const uint8_t* p, size_t available, Cursor& cursor, VisitRe
 }
 }  // namespace
 
+void installTransform(Transform provider) { transform = provider; }
+
 Block::~Block() { free(data); }
 
 bool encodeBlock(const uint8_t* frame, size_t length, uint32_t features, Block& out) {
-    if (!frame || length < kFrameHeader + kFrameTail || length > kMaxInnerFrame || features != kLz4) return false;
-    auto* p = static_cast<uint8_t*>(realloc(out.data, length + kBlockOverhead));
+    if (!frame || length < kFrameHeader + kFrameTail || length > kMaxInnerFrame || !features ||
+        (features & ~kFeatures)) return false;
+    const bool encryption = (features & kAesGcm) != 0;
+    const size_t head = kBlockHeader + (encryption ? kNonceBytes : 0);
+    const size_t auth = encryption ? kAuthBytes : 0;
+    auto* p = static_cast<uint8_t*>(realloc(out.data, head + length + auth + kFrameTail));
     if (!p) return false;
     out.data = p;
     int compressed = 0;
-    if (length >= 1024) compressed = LZ4_compress_default(reinterpret_cast<const char*>(frame),
-        reinterpret_cast<char*>(p + kBlockHeader), static_cast<int>(length), static_cast<int>(length - 1));
-    const size_t stored = compressed > 0 ? static_cast<size_t>(compressed) : length;
-    if (!compressed) memcpy(p + kBlockHeader, frame, length);
+    if ((features & kLz4) && length >= 1024) compressed = LZ4_compress_default(reinterpret_cast<const char*>(frame),
+        reinterpret_cast<char*>(p + head), static_cast<int>(length), static_cast<int>(length - 1));
+    const size_t stored = (compressed > 0 ? static_cast<size_t>(compressed) : length) + auth;
+    if (!compressed) memcpy(p + head, frame, length);
     memcpy(p, "PBL2", 4);
     put16(p + 4, 2);
-    put16(p + 6, kBlockHeader);
+    put16(p + 6, static_cast<uint16_t>(head));
     memcpy(p + 8, frame + 8, 16);
-    put32(p + 24, compressed ? kLz4 : 0);
+    put32(p + 24, (compressed ? kLz4 : 0) | (features & kAesGcm));
     put32(p + 28, static_cast<uint32_t>(length));
     put32(p + 32, static_cast<uint32_t>(stored));
     put32(p + 36, 0);
-    put32(p + kBlockHeader + stored, crc32c(p, kBlockHeader + stored));
-    memcpy(p + kBlockHeader + stored + 4, "CMIT", 4);
-    out.size = stored + kBlockOverhead;
+    if (!encryption) put32(p + head + stored, crc32c(p, head + stored));
+    memcpy(p + head + stored + 4, "CMIT", 4);
+    out.size = head + stored + kFrameTail;
+    return true;
+}
+
+bool encryptBlock(Block& block, const uint8_t* file, size_t fileSize) {
+    if (!transform || !file || fileSize < 68 + kDescriptorBytes || !block.data) return false;
+    auto* p = block.data;
+    const size_t head = kBlockHeader + kNonceBytes, stored = u32(p + 32);
+    if (stored <= kAuthBytes || block.size != head + stored + kFrameTail || !(u32(p + 24) & kAesGcm)) return false;
+    memcpy(p + kBlockHeader, file + fileSize - 4 - kDescriptorBytes, 4);
+    memcpy(p + kBlockHeader + 4, p + 8, 8);
+    auto* payload = p + head;
+    if (transform(true, file, fileSize, p, head, payload, stored - kAuthBytes, payload, stored)
+        != ScanResult::Complete) return false;
+    put32(p + head + stored, crc32c(p, head + stored));
     return true;
 }
 
@@ -224,8 +260,9 @@ size_t utf8Prefix(const uint8_t* data, size_t size, size_t limit) {
 }
 
 size_t encodeHeader(const FileInfo& f, uint8_t* p, size_t capacity) {
-    if (!p || !validFile(f) || (f.features & ~kLz4)) return 0;
-    const size_t n = kHeaderPrefix + f.processSize + 4;
+    if (!p || !validFile(f) || (f.features & ~kFeatures) || ((f.features & kAesGcm) != 0) != (f.descriptor != nullptr)) return 0;
+    const size_t meta = f.descriptor ? kDescriptorBytes : 0;
+    const size_t n = kHeaderPrefix + f.processSize + meta + 4;
     if (capacity < n) return 0;
     memcpy(p, "PBLG", 4);
     put16(p + 4, f.features ? 2 : kVersion);
@@ -238,8 +275,9 @@ size_t encodeHeader(const FileInfo& f, uint8_t* p, size_t capacity) {
     put64(p + 44, f.firstSequence);
     put64(p + 52, f.firstFrame);
     put16(p + 60, static_cast<uint16_t>(f.processSize));
-    put16(p + 62, 0);
+    put16(p + 62, static_cast<uint16_t>(meta));
     memcpy(p + kHeaderPrefix, f.process, f.processSize);
+    if (meta) memcpy(p + kHeaderPrefix + f.processSize, f.descriptor, meta);
     put32(p + n - 4, crc32c(p, n - 4));
     return n;
 }
@@ -254,10 +292,11 @@ ScanResult decodeHeader(const uint8_t* p, size_t size, FileInfo& f, size_t& leng
     if (n <= kHeaderPrefix + 4 || n > kMaxHeader) return ScanResult::InvalidHeader;
     if (size < n) return ScanResult::Truncated;
     f.features = u32(p + 12);
-    if (version == 2 && (!f.features || (f.features & ~kLz4))) return ScanResult::UnknownVersion;
+    if (version == 2 && (!f.features || (f.features & ~kFeatures))) return ScanResult::UnknownVersion;
     if (u32(p + n - 4) != crc32c(p, n - 4)) return ScanResult::BadChecksum;
-    if (u32(p + 8) != 0x01020304 || (version == kVersion && f.features) || u16(p + 62) ||
-        u16(p + 60) != n - kHeaderPrefix - 4) return ScanResult::InvalidHeader;
+    const size_t meta = (f.features & kAesGcm) ? kDescriptorBytes : 0;
+    if (u32(p + 8) != 0x01020304 || (version == kVersion && f.features) || u16(p + 62) != meta ||
+        u16(p + 60) + meta != n - kHeaderPrefix - 4) return ScanResult::InvalidHeader;
     memcpy(f.id, p + 16, sizeof(f.id));
     f.pid = static_cast<int32_t>(u32(p + 32));
     f.createdMillis = i64(p + 36);
@@ -265,6 +304,7 @@ ScanResult decodeHeader(const uint8_t* p, size_t size, FileInfo& f, size_t& leng
     f.firstFrame = u64(p + 52);
     f.process = p + kHeaderPrefix;
     f.processSize = u16(p + 60);
+    f.descriptor = meta ? f.process + f.processSize : nullptr;
     if (!validFile(f)) return ScanResult::InvalidHeader;
     length = n;
     return ScanResult::Complete;
@@ -335,6 +375,8 @@ ScanResult scan(const uint8_t* p, size_t size, Cursor& cursor, size_t budget, Vi
         cursor.nextSequence = f.firstSequence;
         cursor.nextFrame = f.firstFrame;
         cursor.features = f.features;
+        cursor.headerSize = cursor.offset;
+        if ((f.features & kAesGcm) && !transform) return ScanResult::KeyRequired;
     }
     while (cursor.offset < size) {
         const size_t consumed = cursor.offset - begin;
@@ -370,6 +412,11 @@ const char* label(ScanResult result) {
         case ScanResult::VisitorFailed: return "visitor_failed";
         case ScanResult::DecompressionFailed: return "decompression_failed";
         case ScanResult::OutOfMemory: return "out_of_memory";
+        case ScanResult::KeyRequired: return "key_required";
+        case ScanResult::KeyMissing: return "key_missing";
+        case ScanResult::KeyRejected: return "key_rejected";
+        case ScanResult::KeyUnavailable: return "key_unavailable";
+        case ScanResult::AuthenticationFailed: return "authentication_failed";
     }
     return "unknown";
 }

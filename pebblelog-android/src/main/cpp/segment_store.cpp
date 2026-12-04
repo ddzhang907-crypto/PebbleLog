@@ -77,12 +77,16 @@ SegmentStore::~SegmentStore() {
     pthread_mutex_destroy(&files_);
 }
 
-bool SegmentStore::open(const char* root, const char* process, size_t maxBytes, uint64_t storageLimit, uint32_t days, uint32_t features) {
+bool SegmentStore::open(const char* root, const char* process, size_t maxBytes, uint64_t storageLimit, uint32_t days, uint32_t features, const uint8_t* descriptor) {
     const long page = sysconf(_SC_PAGESIZE);
+    const bool encrypted = (features & format::kAesGcm) != 0;
+    const size_t encryptionOverhead = encrypted ? format::kDescriptorBytes + format::kNonceBytes + format::kAuthBytes : 0;
     if (dir_ >= 0 || !root || page <= 0 || maxBytes > INT32_MAX || storageLimit < maxBytes || !days ||
-        (features & ~format::kLz4) || maxBytes < format::kMaxHeader + format::kMaxInnerFrame +
+        (features & ~format::kFeatures) || encrypted != (descriptor != nullptr) ||
+        maxBytes < format::kPlainMaxHeader + format::kMaxInnerFrame + encryptionOverhead +
         (features ? format::kBlockOverhead : 0)) return false;
     features_ = features;
+    if (descriptor) memcpy(descriptor_, descriptor, sizeof(descriptor_));
     window_ = ((format::kBatchTarget + page - 1) / page) * page;
     max_ = maxBytes;
     char processDir[NAME_MAX + 1];
@@ -105,6 +109,7 @@ bool SegmentStore::open(const char* root, const char* process, size_t maxBytes, 
 bool SegmentStore::createSegment(uint64_t first, uint64_t frame) {
     format::FileInfo file{};
     file.features = features_;
+    file.descriptor = (features_ & format::kAesGcm) ? descriptor_ : nullptr;
     file.pid = getpid();
     file.firstSequence = first;
     file.firstFrame = frame;
@@ -113,9 +118,8 @@ bool SegmentStore::createSegment(uint64_t first, uint64_t frame) {
     file.createdMillis = static_cast<int64_t>(ts.tv_sec) * 1000 + ts.tv_nsec / 1000000;
     file.process = reinterpret_cast<const uint8_t*>(process_);
     file.processSize = strlen(process_);
-    uint8_t header[format::kMaxHeader];
-    const size_t n = format::encodeHeader(file, header, sizeof(header));
-    if (!n) return false;
+    headerSize_ = format::encodeHeader(file, header_, sizeof(header_));
+    if (!headerSize_) return false;
     char stem[108];
     if (!segmentStem(file, stem, sizeof(stem))) return false;
     snprintf(active_, sizeof(active_), "%s.active", stem);
@@ -125,7 +129,7 @@ bool SegmentStore::createSegment(uint64_t first, uint64_t frame) {
     fd_ = openat(dir_, active_, O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0600);
     const bool opened = fd_ >= 0 && flock(fd_, LOCK_EX | LOCK_NB) == 0;
     ::close(guard);
-    return opened && append(header, n);
+    return opened && append(header_, headerSize_);
 }
 
 RecoveryReport SegmentStore::recover(CancelRecovery cancel, void* context) const {
@@ -258,6 +262,7 @@ bool SegmentStore::putFrame(void* context, const uint8_t* p, size_t n) {
         n = store.block_.size;
     }
     if (n > store.max_ - store.used_ && !store.rotate()) return false;
+    if ((store.features_ & format::kAesGcm) && !format::encryptBlock(store.block_, store.header_, store.headerSize_)) return false;
     // Publish the commit marker only after all preceding frame bytes were copied.
     return store.append(p, n - 4) && store.append(p + n - 4, 4);
 }

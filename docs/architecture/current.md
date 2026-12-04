@@ -21,7 +21,8 @@ flowchart LR
     Filter -->|"配置允许"| Logcat["系统 Logcat"]
     Queue --> Writer["Writer · v1 帧"]
     Writer -->|"默认 v1"| Store["私有 mmap 段"]
-    Writer -->|"启用压缩"| Codec["v2 · LZ4 或原始块"] --> Store
+    Writer -->|"启用编解码"| Codec["v2 · 可选 LZ4 / AES-GCM"] --> Store
+    Codec -->|"加密帧"| JCA["平台 Cipher 与 Android Keystore"]
     Store -->|"本进程固定前缀 / 其他进程封存段"| Parser["共享 C++ Parser"]
     Parser --> Export["私有缓存 · 文本或 JSONL"]
     Parser --> Desktop["桌面 CLI · 文本、JSONL 或校验"]
@@ -61,6 +62,8 @@ flowchart LR
 `FrameBatch` 将完整记录编码为小端帧，按 64 KiB 目标组批。`format::scan` 从有界输入中回读同一格式。校验覆盖帧头和载荷，只有整帧的记录、序号和提交标记均有效才调用访问器。恢复调用方可以复用游标，区分预算耗尽、预分配空尾及损坏。该组件不依赖 Android 或文件系统，Windows 与两种 Android 页大小已通过同一套逐字节样本验证。[已定稿格式](../adr/0004-v01-storage-and-recovery.md#v1-二进制布局v01-04)
 
 ## Android 密钥管理
+
+`Config.Builder.setEncryptionEnabled(true)` 强制使用认证帧并关闭 SDK 的 Logcat 镜像，可与压缩组合。Native 先确定轮转后的文件头，再由 `FrameCrypto` 在后台用平台 Cipher 加密。宿主导出逐帧认证，通过后才向读者交付记录。
 
 `internal.FrameKeys` 在应用私有目录锁内建立 Android Keystore 主密钥，每个写会话独立包裹随机 DEK。用现有主密钥打开描述符，失败时区分缺失、拒绝和提供方不可用。专用 R8 测试宿主跨进程重启检查包裹、解包和失钥行为。[密钥生命周期](../adr/0006-frame-codecs-and-keys.md)
 
