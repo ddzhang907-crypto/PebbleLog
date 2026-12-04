@@ -1,0 +1,13 @@
+cmake_minimum_required(VERSION 3.22.1)
+project(pebblelog_native_tests LANGUAGES CXX)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(engine "${CMAKE_CURRENT_SOURCE_DIR}/../../pebblelog-android/src/main/cpp")
+
+if(UNIX OR ANDROID)
+    find_package(Threads REQUIRED)
+    add_executable(writer_queue_test writer_queue_test.cpp "${engine}/writer_queue.cpp")
+    target_include_directories(writer_queue_test PRIVATE "${engine}")
+    target_compile_definitions(writer_queue_test PRIVATE PEBBLELOG_QUEUE_TEST=1)
+    target_link_libraries(writer_queue_test PRIVATE Threads::Threads)
+endif()

@@ -1,6 +1,6 @@
 # PebbleLog 当前架构
 
-Java 和 Kotlin 宿主现在可以调用 `PebbleLog.init` 和 `Log.d` 进入 C++17。普通构建能报告桥接和接收状态。产品队列、Writer、mmap 存储与导出仍在[实施计划](../implementation/plan.md)中。
+Java 和 Kotlin 宿主现在可以调用 `PebbleLog.init` 和 `Log.d` 进入 C++17。普通构建能报告桥接和接收状态。内部单 FIFO 与 Writer 已通过模拟器测试。JVM 写入接入文件存储的进度见[实施计划](../implementation/plan.md)。
 
 ## 模块与构建产物
 
@@ -31,6 +31,20 @@ Smoke 仅依赖 JNI 和系统 C 接口，CMake 使用 `ANDROID_STL=none` 且关�
 只有 `contract` 构建把同一写入路径连接到内存测试队列。JNI 按长度转换 Tag 和正文，保留内嵌 NUL，用 U+FFFD 替换孤立代理项并标记，正文超过 256 KiB 时按完整字符截断。队列在同一把锁内接管字节并分配序号，设备测试按序取出记录核对。Sample 默认测试普通 Debug，使用 `-PpebblelogContractTests` 选择契约测试。两种变体均可用 Wrapper 的 `tasks --all` 查询。[转换实现](../../pebblelog-android/src/main/cpp/utf8.cpp) · [契约测试](../../pebblelog-sample/src/androidTestContract/kotlin/dev/pebblelog/sample/IngressContractTest.kt)
 
 在实测页大小为 4096 的 API 34 真机上，普通 Debug 通过 3 项设备测试，`contract` 通过 9 项，冷进程并发初始化另作独立复验。R8 Release 的 Java 与 Kotlin 调用均得到 `UNAVAILABLE`。缺少共享库、混用旧注册表和缺少写入方法分别触发了可识别的链接失败。三个 ABI 的产物通过 ELF 与 APK ZIP 对齐检查。该轮 16 KB 设备运行记录为空，后续工程复验见下表。证据编号为 `V01-01-20261204-172546`。
+
+## 有界写入队列
+
+`WriterQueue` 接管输入的 Tag 和正文。生产者在同一把锁内复核条数和字节数配额、分配会话序号并入队。WARN 及以上可以使用预留。每个队列只有一个 pthread 消费数据并调用 Sink。控制槽贯穿排队、执行和等待者取结果的全过程。异步 Flush 返回受理结果，同步 Flush 等待指定序号之前的 Sink 同步。Writer 自身请求同步 Flush 立即返回忙。Sink 出错后停止确认后续进度。[队列实现](../../pebblelog-android/src/main/cpp/writer_queue.cpp)
+
+```mermaid
+flowchart LR
+    Producers["多个生产者"] --> FIFO["单 FIFO · 数据与 Barrier(N)"]
+    Flush["Flush 调用者"] --> FIFO
+    FIFO --> Writer["专属 Writer 线程"]
+    Writer --> Sink["write / flush 回调"]
+```
+
+4 KB 与 16 KB 模拟器已验证队列的交错、满载、错误和同步语义。此处的 Sink 为内存验收端，文件系统持久化将在 V01-05 接入。[并发测试](../../tests/native/writer_queue_test.cpp)
 
 ## H2-02 实测覆盖
 

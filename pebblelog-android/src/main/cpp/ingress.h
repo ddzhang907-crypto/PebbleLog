@@ -1,14 +1,11 @@
 #pragma once
 
+#include "write_result.h"
 #include <jni.h>
 #include <stdint.h>
 #include <stdlib.h>
 
 namespace pebblelog {
-
-enum WriteResult : jint {
-    kAccepted = 0, kNotReady = -1, kQueueFull = -2, kInvalidArgument = -3, kUnavailable = -5
-};
 
 struct Utf8Text {
     uint8_t* data = nullptr;

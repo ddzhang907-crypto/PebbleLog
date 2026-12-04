@@ -144,4 +144,6 @@ As each capability is implemented, add tests for:
 2. 触发文件轮转并重开，验证最后一个完整帧和下一文件首帧。覆盖缩短文件及重新映射的边界，检查没有访问失效映射、`SIGBUS` 或数据损坏。
 3. 在专用 Sample 写入途中制造异常退出，重启后校验已提交的完整帧和顺序，确认最后一个不完整帧未被接受，再验证能继续追加。保留退出前后的文件、校验结果与 Logcat。
 
+设置 `ANDROID_HOME` 后，可执行 `./tests/native/run-android.ps1 -Serial @('emulator-5554','emulator-5556')`。替换为实际模拟器序列号。脚本采用项目锁定的 NDK/CMake 构建独立 C++ 用例，在选定设备上运行，按 ABI、实际页大小保存日志到 `artifacts/test-runs/native-*`。
+
 H2 的工程 Smoke 只验证到库加载。存储实现前，该组 mmap 用例记 `SKIPPED`。需要验收时缺少匹配设备或组件记 `BLOCKED`，实测段对齐、打包、加载或数据校验不合格记 `FAIL`。三层均有通过证据后才能将完整页面兼容性标为 `PASS`。
