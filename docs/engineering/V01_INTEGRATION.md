@@ -1,0 +1,47 @@
+# v0.1 接入与验收
+
+## 初始化与写入
+
+同一 Gradle 工程可用 `implementation project(':pebblelog-android')`。集成独立 AAR 时，使用 Release 产物和 Kotlin 运行库；JNI/R8 保留规则随 AAR 提供。每个需要记录日志的应用进程分别初始化。
+
+```java
+PebbleLog.Config config = new PebbleLog.Config.Builder()
+    .setMinLevel(Log.INFO).setLogcatEnabled(false).build();
+PebbleLog.InitResult state = PebbleLog.init(context, config);
+```
+
+首次打开私有存储在后台进行。宿主可在业务工作线程查询 `getInitializationResult()`，就绪后调用 `Log.i("Sync", "completed")`。Kotlin 支持 `Log.d("Sync") { buildMessage() }`，过滤后才构造消息。同配置重复初始化可复用结果，配置冲突返回 `CONFIG_CONFLICT`。默认 INFO，debuggable 宿主默认 DEBUG；精确 Tag 规则优先于最长前缀。
+
+| 接收码 | 宿主含义 |
+|---|---|
+| 0 / ACCEPTED | Writer 队列已接管输入并分配序号 |
+| 1 / FILTERED | 级别或 Tag 未通过 |
+| 2 / LOGCAT_ONLY | 仅系统 Logcat 收到了消息 |
+| −1 / NOT_READY，−2 / QUEUE_FULL | 尚未就绪，或队列已满。通过统计核对分优先级丢弃 |
+| −3 / INVALID_ARGUMENT，−4 / CLOSED，−5 / UNAVAILABLE | 参数无效、引擎正在关闭或已关闭、输出不可用 |
+
+启用 Prefab 的 Native 宿主包含 `<pebblelog/log.h>`，通过 `find_package(pebblelog-android REQUIRED CONFIG)` 导入并链接 `pebblelog-android::pebblelog`。进程内 JVM 初始化完成后可调用 `PB_LOGI("Sync", "completed")`。带长 C 接口保留内嵌 NUL；返回后可复用输入缓冲。[交付方式和 ABI](../adr/0005-native-delivery.md)
+
+## 持久性与回捞
+
+段文件位于应用的 `noBackupFilesDir/pebblelog/p-*`。默认每段 8 MiB，每进程保留七天、总配额 64 MiB。同步 Flush 必须在工作线程执行，`COMPLETED` 表示屏障及此前需要的轮转段已经同步。超时只结束等待。统计中的 `lastAccepted`、`lastCommitted`、`lastSynced` 可用于排查积压。关闭会封存当前段，异常退出后下次初始化按完整帧恢复。
+
+```kotlin
+val accepted = PebbleLog.exportLogs(context, ExportConfig(process = context.packageName)) { result ->
+    // Handle the private file and segment coverage on this worker thread.
+    onExportReady(result.file, result.segments)
+}
+```
+
+`accepted == false` 表示请求未受理。导出支持时间闭区间、进程、文件 ID，以及 JSONL 或文本。其他进程的活跃段列为范围未知，损坏段提供最后已验偏移。宿主决定何时分享、删除导出文件。v0.1 段、可选 Logcat 和可读导出都可能保留输入原文，宿主应先剔除凭据与个人信息。[桌面解码与诊断](../../tools/pebblelog-cli/README.md)
+
+## 验收范围
+
+| 结果 | 项目 |
+|---|---|
+| PASS | Debug/Release AAR、R8 JVM/C/C++ 混合宿主、入队与过滤、轮转/保留、强杀恢复、故障注入、后台导出、桌面解码、4 KB/16 KB 双向读档 |
+| PASS | API 23/29/30/31/34/35 模拟器，以及 ARMv7、ARM64 的系统转译；单/多线程、持续写入与同条件性能对照 |
+| BLOCKED | 实体 ARM64、OEM 客户硬件和现场性能。此次设备范围为电脑模拟器 |
+| SKIPPED | 主线合并、标签、对外发布，交由负责人终审 |
+
+版本验收的提交、实测数据、决策与问题在执行台账中。发布坐标和项目对外许可证待负责人确认。[设备矩阵](../testing/strategy.md) · [执行台账](../../artifacts/v0.5/execution.md)

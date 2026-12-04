@@ -4,21 +4,35 @@ PebbleLog（石记）是面向 Android 的轻量级本地日志与异常诊断 S
 
 ## 项目状态与开发路线
 
-项目处于早期开发阶段。Java 和 Kotlin 已能通过 `PebbleLog.init`、`Log.d` 调用 C++17 桥接。当前普通构建对有效写入报告引擎尚不可用，日志持久化待实现。工具版本和新机配置见[开发环境](docs/engineering/DEVELOPMENT_ENVIRONMENT.md)。
+v0.1 已实现本地持久化与回捞。Java、Kotlin、C、C++ 使用同一进程内队列和 Writer。模拟器已覆盖 API 23、29、30、31、34、35 以及 4 KB/16 KB 页面；实体 ARM64 与 OEM 现场验收待补。[新机开发环境](docs/engineering/DEVELOPMENT_ENVIRONMENT.md)
 
 | 阶段 | 范围 | 状态 |
 |---|---|---|
 | H0 工程基础 | Codex 协作规则、Ruler 配置、四个工作流 Skill 和验收报告 | 已提交 |
 | H2 Android 工程骨架 | Gradle Wrapper、Library AAR、Sample APK 和 Native Smoke | 设备覆盖见[当前架构](docs/architecture/current.md) |
-| v0.1 核心日志引擎 | Java/Kotlin 共用的 Log API、JNI 桥接、C/C++ 日志入口、mmap 存储与恢复、基础导出 | 开发中，已接通首个 JVM/JNI 入口 |
+| v0.1 核心日志引擎 | Java/Kotlin 共用的 Log API、JNI 桥接、C/C++ 日志入口、mmap 存储与恢复、基础导出 | 实现与模拟器验收已完成，见[接入与验收](docs/engineering/V01_INTEGRATION.md) |
 | v0.2 压缩与加密 | 按需启用日志批次压缩和 AES-GCM 加密 | 规划中 |
 | v0.3 异常诊断 | 将 Java Crash、主线程疑似卡死及系统可提供的 ANR / Native Crash 记录与故障前的日志关联 | 规划中 |
 | v0.4 进程级 liblog Hook | 在 Android API 30 及以上显式启用，采集当前进程经 liblog 输出的日志 | 规划中 |
 | v0.5 系统日志扩展 | 在设备支持且获得相应授权时采集系统日志 | 规划中 |
 
-## 目标架构
+## 最小接入
 
-Android 管理层计划使用 Kotlin 实现。Java 和 Kotlin 应用共用 `dev.pebblelog.Log`，Java 用户可以沿用 `Log.d(tag, message)` 等静态调用。管理层日志经 JNI 进入 C++17 引擎，NDK 模块通过原生接口直接写入同一引擎。[语言决策](docs/adr/0001-kotlin-android-layer.md)
+Android 模块添加 `implementation project(':pebblelog-android')`。在需要写日志的进程初始化，待存储就绪后通过 Java 静态方法或同名 Kotlin API 写入。
+
+```java
+PebbleLog.init(context, new PebbleLog.Config.Builder().setLogcatEnabled(false).build());
+// Later, when the application has work to record
+if (PebbleLog.getInitializationResult() == PebbleLog.InitResult.READY) {
+    Log.i("Sync", "completed");
+}
+```
+
+返回值 `0` 表示已入队；需要确认此前记录落盘时，在工作线程调用 `PebbleLog.flush(true, 5000)`。完整状态码、Native 接入、导出及隐私边界见[接入指南](docs/engineering/V01_INTEGRATION.md)。
+
+## 当前核心架构
+
+Android 管理层使用 Kotlin 实现。Java 和 Kotlin 应用共用 `dev.pebblelog.Log`，Java 用户可以沿用 `Log.d(tag, message)` 等静态调用。管理层日志经 JNI 进入 C++17 引擎，NDK 模块通过原生接口直接写入同一引擎。[语言决策](docs/adr/0001-kotlin-android-layer.md)
 
 ```mermaid
 flowchart TD
@@ -32,7 +46,7 @@ flowchart TD
 
 每个进程计划由一个后台线程批量写入自己的文件，减少业务线程等待磁盘 I/O 的时间。进程异常退出后，恢复以最后一个完整且通过校验的日志帧为界。
 
-异常采集、存储和导出按模块设计。日志计划默认保存在应用私有目录，由宿主应用按需导出为文本或 JSON Lines。日志可能包含用户隐私，集成方需控制记录和导出的字段，并对敏感内容脱敏。
+异常采集、存储和导出按模块设计。日志默认保存在应用私有目录，由宿主应用按需导出为文本或 JSON Lines。日志可能包含用户隐私，集成方需控制记录和导出的字段，并对敏感内容脱敏。
 
 ## 文档导航
 

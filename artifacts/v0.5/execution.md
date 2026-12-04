@@ -38,6 +38,7 @@
 | V01-12b | API 23 私有目录协调锁已修正。该镜像上普通应用真实持久化、双进程导出、强杀恢复、轮转、5 项 Debug、9 项 contract 与 R8 均 PASS。相同期望在 API 34/35 复验；双向跨页、三 ABI ELF/APK、ARM64 转译的 C/Java/Kotlin 宿主均通过。证据 `verify-20261204-214658-430-full`、`cross-pages-97a168d0ab26`、`V01-12-host-20261204-214848-276`。V01-12a 已推送 `51b3699`。 |
 | V01-12c | 模拟器矩阵完成。补验 API 29/30 full（`verify-20261204-215018-511-full`、`verify-20261204-215207-341-full`）及相应 R8 AAR 双宿主。API 30 Google APIs x86 上，两个独立宿主强制安装 ARMv7 产物，实际库报告 armeabi-v7a，四语言回读、R8 Sample 存储通过（`V01-12-arm32`）。API 23、29、30、31、34、35 已有实测。ARM64 实体与 OEM 设备按负责人指定范围为 BLOCKED，转译运行分列。V01-12b 已推送 `02cf30c`。 |
 | V01-13 | PASS。API 30 同一 ARMv7 转译宿主完成 PebbleLog、Logcat、Xlog、Logan 的 1/4 生产者各十万次测试。SDK 突发四线程显式拒绝 38,507 次，其余 61,493 全数回读。另实跑五分钟，77,426 条全部回读。通用 R8 APK 增加 191,898 字节。API 34 的 x86_64 四线程另测 98,310 条同步、1,690 次队满。证据 `bench-b7f6ef71ea64`、`bench-e226e0ff426d`、`verify-20261204-215706-078-full`；详见[性能数据](../../tests/benchmark/README.md)。ARM 实体现场性能仍待复核。矩阵已推送 `727edfb`。 |
+| V01-14 | v0.1 功能与本次模拟器范围 PASS。已逐项核对 PRD 11.5、JVM/C 接入、接收码、水位、恢复边界、两种导出与隐私说明。[接入与验收](../../docs/engineering/V01_INTEGRATION.md) 和 README 已关联可复验用例，文档链接验证通过。实体 ARM64、OEM 与现场性能保留 BLOCKED；正式发布、发布坐标及项目许可证留给负责人。V01-13 已推送 `20078b4`。 |
 
 ## 决策与问题
 
