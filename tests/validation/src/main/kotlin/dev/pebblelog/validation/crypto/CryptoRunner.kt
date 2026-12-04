@@ -246,7 +246,7 @@ class CryptoRunner : Instrumentation() {
             check(PebbleLog.setStorageBudget(app, previous.copy(exportBytes = 512)))
             check(!PebbleLog.setStorageBudget(app, previous.copy(damagedBytes = -1)))
             check(PebbleLog.getStorageUsage(app)?.budget?.exportBytes == 512L)
-            expired.writeText("synthetic")
+            check(expired.createNewFile()) // A successful empty export still consumes one cache slot.
             check(expired.setLastModified(1000))
             unrelated.writeText("host")
             open(false, false)

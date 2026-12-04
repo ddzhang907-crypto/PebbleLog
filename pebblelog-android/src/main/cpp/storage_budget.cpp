@@ -147,7 +147,7 @@ struct Scan {
         if (st.st_size < 0 || static_cast<uint64_t>(st.st_size) > UINT64_MAX - usage.total) return false;
         usage.total += static_cast<uint64_t>(st.st_size);
         usage.bytes[static_cast<int>(kind)] += static_cast<uint64_t>(st.st_size);
-        if (oldest && eligible && (target == DiskClass::Count || kind == target) && st.st_size > 0)
+        if (oldest && eligible && (target == DiskClass::Count || kind == target) && (st.st_size > 0 || kind == DiskClass::Export))
             oldest->consider(dir, name, st, directoryClass == DiskClass::Log);
         return true;
     }
