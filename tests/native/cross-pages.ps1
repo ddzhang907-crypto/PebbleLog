@@ -54,7 +54,8 @@ foreach ($s in @($FourKb,$SixteenKb)) {
     foreach ($local in $sets[$s]) {
         Device $s @('shell','rm',"$remote/pebblelog/p-roundtrip/$(Split-Path -Leaf $local)")
     }
-    Device $s @('shell','rm',"$remote/pebblelog/p-roundtrip/.pebblelog.lock")
+    Device $s @('shell','rm',"$remote/pebblelog/p-roundtrip/.pebblelog.lock",
+        "$remote/.pebblelog-budget.lock","$remote/.pebblelog-retention.lock")
     Device $s @('shell','rmdir',"$remote/pebblelog/p-roundtrip","$remote/pebblelog",$remote)
 }
 Write-Output "Evidence $($evidence.FullName)"
