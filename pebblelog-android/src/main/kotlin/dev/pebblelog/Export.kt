@@ -1,0 +1,175 @@
+package dev.pebblelog
+
+import android.content.Context
+import android.net.Uri
+import android.os.ParcelFileDescriptor
+import dev.pebblelog.internal.NativeBridge
+import dev.pebblelog.internal.RecordVisitor
+import java.io.File
+import java.io.IOException
+import java.io.Writer
+import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
+import org.json.JSONObject
+
+enum class ExportFormat { TEXT, JSONL }
+enum class ExportStatus { COMPLETE, PARTIAL, INVALID_REQUEST, IO_ERROR, NATIVE_UNAVAILABLE }
+
+data class ExportConfig @JvmOverloads constructor(
+    val fromTime: Long = Long.MIN_VALUE,
+    val toTime: Long = Long.MAX_VALUE,
+    val process: String? = null,
+    val fileId: String? = null,
+    val format: ExportFormat = ExportFormat.JSONL
+)
+
+data class SegmentCoverage(
+    val process: String?, val fileId: String?, val diagnostic: String,
+    val verifiedBytes: Long? = null, val observedBytes: Long? = null,
+    val firstSequence: Long? = null, val lastSequence: Long? = null, val exportedRecords: Long = 0
+)
+
+data class ExportResult(val request: ExportConfig, val status: ExportStatus, val file: File?,
+                        val segments: List<SegmentCoverage>)
+fun interface ExportCallback { fun onComplete(result: ExportResult) }
+
+internal object Exporter {
+    private val running = AtomicBoolean()
+    private val idPattern = Regex("[0-9a-f]{32}")
+    private val segment = Regex("""(pb--?\d+-\d+-([0-9a-f]{32}))\.(active|partial\.pblog|pblog)""")
+    private val exportName = Regex("""pb-export-[0-9a-f-]{36}\.(pending|txt|jsonl)""")
+
+    fun start(context: Context, config: ExportConfig, callback: ExportCallback): Boolean {
+        if (!running.compareAndSet(false, true)) return false
+        try {
+            Thread({
+                val result = try { export(context, config) }
+                    catch (_: LinkageError) { ExportResult(config, ExportStatus.NATIVE_UNAVAILABLE, null, emptyList()) }
+                    catch (_: Exception) { ExportResult(config, ExportStatus.IO_ERROR, null, emptyList()) }
+                    catch (_: OutOfMemoryError) { ExportResult(config, ExportStatus.IO_ERROR, null, emptyList()) }
+                    finally { running.set(false) }
+                callback.onComplete(result)
+            }, "PebbleLog-export").start()
+        } catch (_: OutOfMemoryError) { running.set(false); return false }
+          catch (_: SecurityException) { running.set(false); return false }
+        return true
+    }
+
+    private class Snapshot : java.io.Closeable {
+        var dir = ""
+        var name = ""
+        var length = -1L
+        var file: ParcelFileDescriptor? = null
+        var inventory: Array<String>? = null
+        override fun close() { file?.close() }
+    }
+
+    private fun export(app: Context, cfg: ExportConfig): ExportResult {
+        if (cfg.fromTime > cfg.toTime || cfg.process?.isBlank() == true ||
+            (cfg.fileId != null && !idPattern.matches(cfg.fileId)))
+            return ExportResult(cfg, ExportStatus.INVALID_REQUEST, null, emptyList())
+        System.loadLibrary("pebblelog")
+        val root = File(app.noBackupFilesDir, "pebblelog")
+        if (root.canonicalFile != File(app.noBackupFilesDir.canonicalFile, root.name)) throw IOException("source_directory")
+        val destination = File(app.cacheDir, "pebblelog-exports")
+        if (destination.canonicalFile != File(app.cacheDir.canonicalFile, destination.name) ||
+            (!destination.isDirectory && !destination.mkdir())) throw IOException("cache_directory")
+        val expiry = System.currentTimeMillis() - 24L * 60 * 60 * 1000
+        destination.listFiles()?.forEach {
+            if (exportName.matches(it.name) && it.lastModified() < expiry && it.isFile) it.delete()
+        }
+        val stem = "pb-export-" + UUID.randomUUID()
+        val partial = File(destination, "$stem.pending")
+        val output = File(destination, stem + if (cfg.format == ExportFormat.JSONL) ".jsonl" else ".txt")
+        if (!partial.createNewFile()) throw IOException("cache_create")
+        val coverage = mutableListOf<SegmentCoverage>()
+        try {
+            Snapshot().use { own ->
+                if (PebbleLog.getInitializationResult() == PebbleLog.InitResult.READY) {
+                    val barrier = PebbleLog.flush(true, 5000)
+                    if (barrier != PebbleLog.OperationResult.COMPLETED)
+                        coverage.add(SegmentCoverage(null, null, "flush_" + barrier.name.lowercase()))
+                    NativeBridge.nativeSnapshot { dir, name, descriptor, bytes ->
+                        own.dir = dir
+                        own.name = name
+                        own.length = bytes
+                        own.file = ParcelFileDescriptor.fromFd(descriptor)
+                        own.inventory = File(root, dir).list()
+                        true
+                    }
+                }
+                partial.bufferedWriter(Charsets.UTF_8).use { writer -> collect(root, cfg, own, coverage, writer) }
+            }
+            if (!partial.renameTo(output)) throw IOException("cache_publish")
+        } finally { partial.delete() }
+        val complete = coverage.all { it.diagnostic == "complete" }
+        return ExportResult(cfg, if (complete) ExportStatus.COMPLETE else ExportStatus.PARTIAL, output, coverage.toList())
+    }
+
+    private fun collect(root: File, cfg: ExportConfig, own: Snapshot, coverage: MutableList<SegmentCoverage>, writer: Writer) {
+        val dirs = if (root.exists()) root.list() else emptyArray()
+        if (dirs == null) {
+            coverage.add(SegmentCoverage(cfg.process, cfg.fileId, "directory_unreadable"))
+            return
+        }
+        val processDirs = (dirs.asList() + listOf(own.dir)).distinct().filter { it.startsWith("p-") }.sorted()
+        var processFound = false
+        var fileFound = false
+        for (dir in processDirs) {
+            val process = Uri.decode(dir.substring(2))
+            if (cfg.process != null && cfg.process != process) continue
+            processFound = true
+            val folder = File(root, dir)
+            val names = if (folder.canonicalFile != File(root.canonicalFile, dir)) null
+                else if (dir == own.dir) own.inventory else folder.list()
+            if (names == null) {
+                coverage.add(SegmentCoverage(process, null, "directory_unreadable"))
+                continue
+            }
+            for (name in names.sorted()) {
+                val parts = segment.matchEntire(name) ?: continue
+                val (stem, id, suffix) = parts.destructured
+                if (cfg.fileId != null && cfg.fileId != id) continue
+                fileFound = true
+                val current = dir == own.dir && name == own.name
+                if (suffix == "active" && !current) {
+                    coverage.add(SegmentCoverage(process, id, "active_unknown_range"))
+                    continue
+                }
+                val fd = if (current) own.file?.fd ?: -1 else -1
+                coverage.add(decode(File(folder, name), fd, if (current) own.length else -1, stem, id,
+                    process, suffix == "partial.pblog", cfg, writer))
+            }
+        }
+        if (cfg.process != null && !processFound) coverage.add(SegmentCoverage(cfg.process, cfg.fileId, "process_missing"))
+        else if (cfg.fileId != null && !fileFound) coverage.add(SegmentCoverage(cfg.process, cfg.fileId, "file_missing"))
+    }
+
+    private fun decode(file: File, fd: Int, limit: Long, stem: String, id: String, process: String,
+                       partial: Boolean, cfg: ExportConfig, writer: Writer): SegmentCoverage {
+        var first: Long? = null
+        var last: Long? = null
+        var exported = 0L
+        val range = longArrayOf(-1, -1)
+        val visit = RecordVisitor { sequence, wall, elapsed, pid, tid, level, source, flags, tag, message ->
+            if (first == null) first = sequence
+            last = sequence
+            if (wall in cfg.fromTime..cfg.toTime) {
+                val t = JSONObject.quote(String(tag, Charsets.UTF_8))
+                val m = JSONObject.quote(String(message, Charsets.UTF_8))
+                val p = JSONObject.quote(process)
+                val line = if (cfg.format == ExportFormat.JSONL)
+                    """{"process":$p,"fileId":"$id","sequence":$sequence,"wallMillis":$wall,"elapsedNanos":$elapsed,"pid":$pid,"tid":$tid,"level":$level,"source":$source,"flags":$flags,"tag":$t,"message":$m}"""
+                else "$wall $p $pid/$tid #$sequence level=$level source=$source flags=$flags $t $m"
+                writer.write(line)
+                writer.write("\n")
+                exported++
+            }
+            true
+        }
+        val result = NativeBridge.nativeInspect(file.absolutePath, fd, limit, stem, process, visit, range)
+        val reason = if (partial && result == "complete") "partial_segment" else result
+        return SegmentCoverage(process, id, reason, range[1].takeIf { it >= 0 }, range[0].takeIf { it >= 0 },
+            first, last, exported)
+    }
+}

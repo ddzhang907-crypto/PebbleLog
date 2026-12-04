@@ -168,6 +168,11 @@ object PebbleLog {
         fun queueFull(priority: Int): Long = if (priority in 2..7) data[15 + priority] else 0
     }
 
+    /** Returns false when another export is running or a worker could not start. Callback runs off the main thread. */
+    @JvmStatic
+    fun exportLogs(context: Context, config: ExportConfig, callback: ExportCallback): Boolean =
+        Exporter.start(context.applicationContext, config, callback)
+
     @JvmStatic
     fun getStatistics(): Statistics? = try {
         if (initialization == null) null else Statistics(NativeBridge.nativeStats())

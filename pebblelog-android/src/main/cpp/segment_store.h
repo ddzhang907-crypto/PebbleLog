@@ -1,5 +1,6 @@
 #pragma once
 #include "format.h"
+#include "engine.h"
 #include "recovery.h"
 #include "writer_queue.h"
 #include <limits.h>
@@ -16,6 +17,7 @@ public:
     bool open(const char* privateRoot, const char* process, size_t maxFileBytes,
               uint64_t maxStorageBytes = 64 * 1024 * 1024, uint32_t retentionDays = 7);
     WriterSink sink();
+    bool snapshot(SnapshotVisit visit, void* context);
     uint32_t cleanupErrors() const { return __atomic_load_n(&cleanupErrors_, __ATOMIC_RELAXED); }
     RecoveryReport recover(CancelRecovery cancel = nullptr, void* context = nullptr) const;
     const char* name() const { return sealed_; }
@@ -54,9 +56,15 @@ private:
     char process_[NAME_MAX + 1]{}, active_[128]{}, sealed_[128]{};
     size_t max_ = 0, used_ = 0, window_ = 0, base_ = 0, mapped_ = 0;
     uint8_t* map_ = nullptr;
+    pthread_mutex_t files_ = PTHREAD_MUTEX_INITIALIZER;
+    bool finished_ = false;
     format::FrameBatch batch_;
 };
 
-const char* readSealedSegment(const char* path, format::VisitRecord visit, void* context);
+struct ReadRange { int64_t length = -1, verified = -1; };
+const char* readSegmentRange(int fd, int64_t limit, format::VisitRecord visit, void* context,
+                             ReadRange& range, const char* expectedStem = nullptr, const char* process = nullptr);
+const char* readSealedSegment(const char* path, format::VisitRecord visit, void* context,
+                              ReadRange* range = nullptr, const char* stem = nullptr, const char* process = nullptr);
 
 }  // namespace pebblelog

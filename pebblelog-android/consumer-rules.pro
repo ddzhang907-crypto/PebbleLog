@@ -3,6 +3,11 @@
     public boolean onRecord(long,long,long,int,int,int,int,int,byte[],byte[]);
 }
 
+-keep,allowoptimization interface dev.pebblelog.internal.SnapshotVisitor { *; }
+-keepclassmembers class * implements dev.pebblelog.internal.SnapshotVisitor {
+    public boolean onSnapshot(java.lang.String,java.lang.String,int,long);
+}
+
 # JNI_OnLoad looks up this class and registers these exact JVM descriptors.
 -keep,allowoptimization class dev.pebblelog.internal.NativeSmoke {
     public static native java.lang.String buildInfo();
@@ -16,6 +21,8 @@
     public static native boolean nativeOpen(java.lang.String, int, long, int);
     public static native int nativeFlush(boolean, long);
     public static native long[] nativeStats();
+    public static native boolean nativeSnapshot(dev.pebblelog.internal.SnapshotVisitor);
+    public static native java.lang.String nativeInspect(java.lang.String,int,long,java.lang.String,java.lang.String,dev.pebblelog.internal.RecordVisitor,long[]);
     public static native int nativeClose(long);
     public static native java.lang.String nativeReadSegment(java.lang.String, dev.pebblelog.internal.RecordVisitor);
     public static native int nativeWrite(int, java.lang.String, java.lang.String, int);

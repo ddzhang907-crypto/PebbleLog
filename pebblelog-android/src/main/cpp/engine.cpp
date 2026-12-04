@@ -171,6 +171,11 @@ int writeEngine(int priority, int source, uint16_t flags, const uint8_t* tag, si
     return result;
 }
 
+bool visitEngineSnapshot(SnapshotVisit visit, void* context) {
+    Lease active;
+    return active.session && active.session->store.snapshot(visit, context);
+}
+
 FlushResult flushEngine(bool synchronous, uint64_t deadline) {
     Lease active;
     if (active.session) return active.session->queue.flush(synchronous, deadline);

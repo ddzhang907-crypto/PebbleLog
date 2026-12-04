@@ -7,7 +7,10 @@ import android.os.SystemClock
 import android.system.Os
 import android.system.OsConstants
 import android.util.Log
+import android.widget.Button
+import android.widget.LinearLayout
 import android.widget.TextView
+import dev.pebblelog.ExportConfig
 import dev.pebblelog.Log as ProductLog
 import dev.pebblelog.PebbleLog
 import dev.pebblelog.internal.NativeSmoke
@@ -33,7 +36,30 @@ class MainActivity : Activity() {
         }
         Log.i("PebbleLogSmoke", result)
         val output = TextView(this).apply { text = "$result\n$init" }
-        setContentView(output)
+        val exported = TextView(this)
+        val export = Button(this).apply {
+            text = "导出 JSONL"
+            setOnClickListener {
+                isEnabled = false
+                if (!PebbleLog.exportLogs(app, ExportConfig()) { report ->
+                    runOnUiThread {
+                        if (!isDestroyed) {
+                            exported.text = listOfNotNull(report.status.name, report.file?.absolutePath,
+                                "导出记录 " + report.segments.sumOf { it.exportedRecords },
+                                "有遗漏的段 " + report.segments.count { it.diagnostic != "complete" }).joinToString("\n")
+                            isEnabled = true
+                        }
+                    }
+                }) isEnabled = true
+            }
+        }
+        setContentView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            fitsSystemWindows = true
+            addView(output)
+            addView(export)
+            addView(exported)
+        })
         Thread({
             val deadline = SystemClock.elapsedRealtime() + 5000
             while (PebbleLog.getInitializationResult() == PebbleLog.InitResult.ENGINE_NOT_READY &&

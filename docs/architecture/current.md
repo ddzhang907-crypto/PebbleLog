@@ -21,7 +21,8 @@ flowchart LR
     Filter -->|"配置允许"| Logcat["系统 Logcat"]
     Queue --> Writer["Writer · v1 帧"]
     Writer --> Store["私有 mmap 段"]
-    Store -->|"封存后只读"| Parser["共享 C++ Parser"]
+    Store -->|"本进程固定前缀 / 其他进程封存段"| Parser["共享 C++ Parser"]
+    Parser --> Export["私有缓存 · 文本或 JSONL"]
     Encode -->|"contract 构建"| Capture["有界测试队列"]
     Host --> Smoke["NativeSmoke"]
     Smoke -->|"同一共享库"| Probe["ABI、系统页大小、整数运算"]
@@ -68,6 +69,12 @@ flowchart LR
 后台线程在新会话就绪后扫描同一进程目录。只有能取得独占写锁，且文件名、进程名、随机 ID 与有效头相符的 `.active` 段可恢复。扫描按帧或 64 KiB 零尾分步进行，每 5 毫秒检查让出 CPU 的时机。完整段裁去已验证的空尾后封存。坏尾以 `.partial.pblog` 保存原字节，Parser 可返回有效前缀及确切停止原因。封存时在目录锁内核对文件身份与目标名称，以 `renameat` 改名并同步目录。[恢复实现](../../pebblelog-android/src/main/cpp/recovery.cpp)
 
 Writer 默认每秒异步封帧。同步 Flush 和最终关闭分别以实际系统同步结果推进水位。关闭超时会保留句柄，在后台完成剩余工作。`getStatistics()` 可查询四个序号水位、分级满载、恢复及关闭状态。两种页大小均已验证同步后强杀、帧内强杀、目标文件冲突、未知文件和占用写锁的段。[强杀测试](../../tests/native/recovery_test.cpp)
+
+## 只读导出
+
+调用 `PebbleLog.exportLogs(context, ExportConfig(...), callback)` 后，工作线程筛选墙钟时间闭区间、完整进程名及 32 位十六进制文件 ID。每个进程同时受理一次导出。回调返回请求、完成状态、文件路径和逐段覆盖；返回值为 false 表示请求未受理。JSONL 保留时间、进线程、来源、序号、Tag 和正文，TEXT 以单行展示一条记录。
+
+本进程先等待 Writer 屏障，再在存储锁内复制当前 fd、固定已写字节边界并取得该目录清单。只读解析与生成输出均在锁外执行。对其他进程按枚举时可见的封存文件逐段取固定范围；活跃段仅报告身份和未知范围。坏尾返回已验前缀、观察到的文件大小和实际原因，枚举后消失的文件记为 `vanished`。时间筛选以各条记录的墙钟值为准，各进程独立取样。输出先写私有临时文件，成功后在 `cacheDir/pebblelog-exports/` 原子改名。宿主可立即删除产物，下次导出会清理已超过 24 小时的本功能缓存。[导出实现](../../pebblelog-android/src/main/kotlin/dev/pebblelog/Export.kt)
 
 ## 轮转与保留
 

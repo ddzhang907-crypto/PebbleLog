@@ -35,6 +35,9 @@ bool registerSmoke(JNIEnv* env);
 jboolean configure(JNIEnv* env, jclass, jintArray settings, jobjectArray names, jintArray levels);
 bool readPath(JNIEnv* env, jstring input, char (&result)[PATH_MAX]);
 jstring readSegment(JNIEnv* env, jclass, jstring path, jobject visitor);
+jboolean snapshotStorage(JNIEnv* env, jclass, jobject collector);
+jstring inspectSegment(JNIEnv* env, jclass, jstring path, jint fd, jlong limit, jstring stem,
+                       jstring process, jobject visitor, jlongArray range);
 
 #ifdef PEBBLELOG_CONTRACT_TEST
 bool registerCapture(JNIEnv* env);

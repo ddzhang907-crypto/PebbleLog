@@ -13,6 +13,15 @@ final class StorageReadProbe {
         byte[] tag, message;
     }
 
+    static void verifyVanished(File enumerated, String stem, String process) {
+        long[] range = {-1, -1};
+        String reason = NativeBridge.nativeInspect(enumerated.getAbsolutePath(), -1, -1, stem, process,
+                (s, w, e, p, t, level, source, flags, tag, message) -> { throw new AssertionError(); }, range);
+        assertEquals("vanished", reason);
+        assertEquals(-1, range[0]);
+        assertEquals(-1, range[1]);
+    }
+
     static List<Record> read(File sealed) {
         List<Record> rows = new ArrayList<>();
         String status = NativeBridge.nativeReadSegment(sealed.getAbsolutePath(),

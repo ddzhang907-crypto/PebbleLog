@@ -1,0 +1,6 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <provider android:name=".ExportFixtureProvider" android:authorities="dev.pebblelog.sample.exportfixture"
+            android:process=":exportFixture" android:exported="false" />
+    </application>
+</manifest>

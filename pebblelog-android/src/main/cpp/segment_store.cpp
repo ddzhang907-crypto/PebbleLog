@@ -15,6 +15,14 @@
 namespace pebblelog {
 namespace {
 
+class FileLock {
+public:
+    explicit FileLock(pthread_mutex_t& mutex) : mutex_(mutex) { pthread_mutex_lock(&mutex_); }
+    ~FileLock() { pthread_mutex_unlock(&mutex_); }
+private:
+    pthread_mutex_t& mutex_;
+};
+
 int directory(int parent, const char* name) {
     const bool created = mkdirat(parent, name, 0700) == 0;
     if (!created && errno != EEXIST) return -1;
@@ -66,6 +74,7 @@ SegmentStore::~SegmentStore() {
     unmap();
     if (fd_ >= 0) ::close(fd_);
     if (dir_ >= 0) ::close(dir_);
+    pthread_mutex_destroy(&files_);
 }
 
 bool SegmentStore::open(const char* root, const char* process, size_t maxBytes, uint64_t storageLimit, uint32_t days) {
@@ -244,46 +253,79 @@ bool SegmentStore::putFrame(void* context, const uint8_t* p, size_t n) {
     return store.append(p, n - 4) && store.append(p + n - 4, 4);
 }
 
+bool SegmentStore::snapshot(SnapshotVisit visit, void* context) {
+    FileLock lock(files_);
+    char dirName[NAME_MAX + 1];
+    return !finished_ && fd_ >= 0 && processDirectory(process_, dirName) &&
+           visit(context, dirName, active_, fd_, used_);
+}
+
 WriterSink SegmentStore::sink() { return {this, write, flush, finish, committed}; }
 
 bool SegmentStore::write(void* context, const RecordView& r) {
     auto& store = *static_cast<SegmentStore*>(context);
+    FileLock lock(store.files_);
     return store.batch_.add(r, putFrame, context);
 }
 
 bool SegmentStore::flush(void* context, uint64_t target, bool synchronous) {
     auto& store = *static_cast<SegmentStore*>(context);
+    FileLock lock(store.files_);
     if (!store.batch_.seal(putFrame, context) || committed(context) != target) return false;
     return synchronous ? store.sync() : (!store.map_ || msync(store.map_, store.mapped_, MS_ASYNC) == 0);
 }
 
 bool SegmentStore::finish(void* context, uint64_t target) {
     auto& store = *static_cast<SegmentStore*>(context);
-    return flush(context, target, true) && store.sealFile(true);
+    if (!flush(context, target, true)) return false;
+    FileLock lock(store.files_);
+    store.finished_ = true;
+    return store.sealFile(true);
 }
 
 uint64_t SegmentStore::committed(void* context) {
     return static_cast<SegmentStore*>(context)->batch_.lastSealed();
 }
 
-const char* readSealedSegment(const char* path, format::VisitRecord visit, void* context) {
+const char* readSegmentRange(int fd, int64_t limit, format::VisitRecord visit, void* context,
+                             ReadRange& range, const char* expectedStem, const char* process) {
+    struct stat st{};
+    if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)) return "invalid_file";
+    range.length = limit < 0 ? st.st_size : limit;
+    if (range.length < 0 || range.length > INT32_MAX || range.length > st.st_size) return "invalid_size";
+    range.verified = 0;
+    const auto size = static_cast<size_t>(range.length);
+    if (!size) return "truncated";
+    void* map = mmap(nullptr, size, PROT_READ, MAP_PRIVATE, fd, 0);
+    if (map == MAP_FAILED) return "map_failed";
+    const auto* bytes = static_cast<const uint8_t*>(map);
+    format::Cursor cursor{};
+    const char* result = nullptr;
+    if (expectedStem && process) {
+        format::FileInfo file{};
+        size_t header = 0;
+        if (format::decodeHeader(bytes, size, file, header) == format::ScanResult::Complete) {
+            char stem[108];
+            if (!segmentStem(file, stem, sizeof(stem)) || strcmp(expectedStem, stem) ||
+                file.processSize != strlen(process) || memcmp(file.process, process, file.processSize))
+                result = "identity_mismatch";
+        }
+    }
+    if (!result) result = format::label(format::scan(bytes, size, cursor, SIZE_MAX, visit, context));
+    range.verified = static_cast<int64_t>(cursor.offset);
+    munmap(map, size);
+    return result;
+}
+
+const char* readSealedSegment(const char* path, format::VisitRecord visit, void* context,
+                              ReadRange* range, const char* stem, const char* process) {
     if (!path) return "invalid_path";
     const size_t n = strlen(path);
     if (n < 6 || strcmp(path + n - 6, ".pblog") != 0) return "not_sealed";
     const int fd = ::open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
-    if (fd < 0) return "open_failed";
-    struct stat st{};
-    const char* result = "invalid_file";
-    if (fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && st.st_size > 0 && st.st_size <= INT32_MAX) {
-        const size_t size = static_cast<size_t>(st.st_size);
-        void* map = mmap(nullptr, size, PROT_READ, MAP_PRIVATE, fd, 0);
-        result = "map_failed";
-        if (map != MAP_FAILED) {
-            format::Cursor cursor{};
-            result = format::label(format::scan(static_cast<const uint8_t*>(map), size, cursor, SIZE_MAX, visit, context));
-            munmap(map, size);
-        }
-    }
+    if (fd < 0) return errno == ENOENT ? "vanished" : "open_failed";
+    ReadRange local;
+    const char* result = readSegmentRange(fd, -1, visit, context, range ? *range : local, stem, process);
     ::close(fd);
     return result;
 }

@@ -5,6 +5,10 @@ internal fun interface RecordVisitor {
                  priority: Int, source: Int, flags: Int, tag: ByteArray, message: ByteArray): Boolean
 }
 
+internal fun interface SnapshotVisitor {
+    fun onSnapshot(directory: String, name: String, fd: Int, length: Long): Boolean
+}
+
 internal object NativeBridge {
     // Private JNI values, independent of LogResult and of enum ordinals.
     const val INIT_ENGINE_NOT_READY = 1
@@ -18,6 +22,9 @@ internal object NativeBridge {
     @JvmStatic external fun nativeFlush(synchronous: Boolean, timeoutMillis: Long): Int
     @JvmStatic external fun nativeStats(): LongArray
     @JvmStatic external fun nativeClose(timeoutMillis: Long): Int
+    @JvmStatic external fun nativeSnapshot(collector: SnapshotVisitor): Boolean
+    @JvmStatic external fun nativeInspect(path: String?, fd: Int, limit: Long, stem: String, process: String,
+                                          visitor: RecordVisitor, range: LongArray): String
     @JvmStatic external fun nativeReadSegment(path: String, visitor: RecordVisitor): String
     @JvmStatic external fun nativeWrite(priority: Int, tag: String, message: String, source: Int): Int
 }

@@ -8,6 +8,8 @@ struct EngineStats {
     RecoveryReport recovery;
     uint32_t cleanupErrors;
 };
+using SnapshotVisit = bool (*)(void*, const char* directory, const char* name, int fd, size_t length);
+bool visitEngineSnapshot(SnapshotVisit visit, void* context);
 EngineStats engineStats();
 void prepareEngine();
 bool startEngine(const char* privateRoot, size_t maxFileBytes, uint64_t maxStorageBytes, uint32_t retentionDays);

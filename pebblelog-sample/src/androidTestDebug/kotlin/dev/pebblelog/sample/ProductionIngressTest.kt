@@ -13,6 +13,8 @@ import org.junit.Test
 
 @org.junit.FixMethodOrder(org.junit.runners.MethodSorters.NAME_ASCENDING)
 class ProductionIngressTest {
+    @Test fun readOnlyExportDuringConcurrentWrites() = ExportFixture().exportsFixedRangesDuringTwoProcessWrites()
+
     private fun waitReady() {
         val deadline = SystemClock.elapsedRealtime() + 5000
         while (PebbleLog.getInitializationResult() == PebbleLog.InitResult.ENGINE_NOT_READY &&
