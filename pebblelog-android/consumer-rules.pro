@@ -25,6 +25,7 @@
     public static native boolean nativeOpen(java.lang.String, int, long, int, int, byte[]);
     public static native int nativeFlush(boolean, long);
     public static native long[] nativeHookStats();
+    public static native boolean nativeHookProbe(boolean);
     public static native boolean nativeHookEnabled(boolean);
     public static native long[] nativeStats();
     public static native boolean nativeSnapshot(dev.pebblelog.internal.SnapshotVisitor);

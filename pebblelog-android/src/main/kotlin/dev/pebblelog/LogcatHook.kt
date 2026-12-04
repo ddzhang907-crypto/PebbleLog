@@ -7,6 +7,25 @@ import dev.pebblelog.internal.NativeBridge
 object LogcatHook {
     enum class Status { DISABLED, INSTALLED, UNSUPPORTED, UNAVAILABLE }
 
+    enum class Probe { OBSERVED, NOT_OBSERVED, DISABLED, UNSUPPORTED, UNAVAILABLE }
+
+    /** Sends a fixed, non-persistent Java Log marker through this thread's platform logger. */
+    @JvmStatic @Synchronized fun probe(): Probe {
+        when (status) {
+            Status.DISABLED -> return Probe.DISABLED
+            Status.UNSUPPORTED -> return Probe.UNSUPPORTED
+            Status.UNAVAILABLE -> return Probe.UNAVAILABLE
+            Status.INSTALLED -> Unit
+        }
+        return try {
+            NativeBridge.nativeHookProbe(true)
+            val observed: Boolean
+            try { android.util.Log.i("PebbleLogProbe", "availability") }
+            finally { observed = NativeBridge.nativeHookProbe(false) }
+            if (observed) Probe.OBSERVED else Probe.NOT_OBSERVED
+        } catch (_: LinkageError) { Probe.UNAVAILABLE }
+    }
+
     data class Statistics(val accepted: Long, val filtered: Long, val dropped: Long,
                           val skipped: Long, val invalid: Long, val truncated: Long)
 

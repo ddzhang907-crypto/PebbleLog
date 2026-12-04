@@ -160,3 +160,7 @@ V02-01 至 V02-05 已实现。固定版本 LZ4、Android Keystore 会话密钥�
 ## v0.3 应用诊断
 
 V03-01 至 V03-05 已实现并逐片验证。涉及 JVM 异常链、主线程心跳、平台退出历史与 Trace，以及带上下文的诊断导出。Android 12、14、15 提供的实际 Native tombstone 已逐字节核对，低版本按能力返回。[接入说明](../engineering/V03_DIAGNOSTICS.md)
+
+## v0.4 进程级 liblog Hook
+
+V04-01 至 V04-03 已实现。原生架构 API 30/31/34/35 已验证 Java 与独立 NDK 双入口。API 23 核心写入可用。API 30 ARM 转译的 Java 路径由显式探针识别。冲突时保留后装 Logger 和宿主原有写入。[接入与统计](../adr/0008-process-liblog.md)

@@ -11,6 +11,8 @@ import uuid
 ROOT = Path(__file__).resolve().parents[2]
 PACKAGE = "dev.pebblelog.validation.crypto"
 SUITES = {
+    "hook-conflict": ("HookRunner", "hook", ("conflict",)),
+    "hook-translation": ("HookRunner", "hook", ("translated",)),
     "hook-stats": ("HookRunner", "hook", ("metrics",)),
     "hook": ("HookRunner", "hook", ("capture",)),
     "keys": ("KeyRunner", "keys", ("create", "read")),

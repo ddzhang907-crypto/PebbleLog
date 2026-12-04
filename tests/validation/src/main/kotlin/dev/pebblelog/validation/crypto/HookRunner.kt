@@ -71,6 +71,34 @@ class HookRunner : Instrumentation() {
         check(PebbleLog.close() == PebbleLog.OperationResult.COMPLETED)
     }
 
+    private fun conflict(translated: Boolean) {
+        open(true)
+        if (Build.VERSION.SDK_INT < 30) {
+            check(LogcatHook.probe() == LogcatHook.Probe.UNSUPPORTED)
+        } else {
+            val before = requireNotNull(LogcatHook.getStatistics())
+            check(LogcatHook.probe() == if (translated) LogcatHook.Probe.NOT_OBSERVED else LogcatHook.Probe.OBSERVED)
+            check(requireNotNull(LogcatHook.getStatistics()).accepted == before.accepted)
+            check(LiblogProbe.emit(run + "/before", false) > 0)
+            check(LiblogProbe.takeLogger())
+            check(LogcatHook.probe() == LogcatHook.Probe.NOT_OBSERVED)
+            check(LiblogProbe.emit(run + "/after", false) > 0)
+            check(LogcatHook.setEnabled(false) == LogcatHook.Status.DISABLED)
+            check(LogcatHook.probe() == LogcatHook.Probe.DISABLED)
+            check(LogcatHook.setEnabled(true) == LogcatHook.Status.INSTALLED)
+            check(LogcatHook.probe() == LogcatHook.Probe.NOT_OBSERVED)
+            check(Log.i(tag, run + "/independent") == LogResult.ACCEPTED)
+            check(PebbleLog.flush(true) == PebbleLog.OperationResult.COMPLETED)
+            val found = records().associate { it.getString("message").removePrefix(run) to it.getInt("source") }
+            check(found == mapOf("/before" to 3, "/independent" to 1)) { found.toString() }
+        }
+        check(PebbleLog.close() == PebbleLog.OperationResult.COMPLETED)
+        if (Build.VERSION.SDK_INT >= 30) {
+            val count = LiblogProbe.received()
+            check(count >= 2 && LiblogProbe.emit(run + "/closed", false) > 0 && LiblogProbe.received() == count + 1)
+        }
+    }
+
     private fun metrics() {
         open(true)
         val before = requireNotNull(LogcatHook.getStatistics())
@@ -108,6 +136,7 @@ class HookRunner : Instrumentation() {
             when (phase) {
                 "capture" -> capture()
                 "metrics" -> metrics()
+                "conflict", "translated" -> conflict(phase == "translated")
                 else -> error("Unknown phase")
             }
             result.putString("hook", "PASS")

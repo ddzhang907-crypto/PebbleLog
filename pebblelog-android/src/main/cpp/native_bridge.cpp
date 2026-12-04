@@ -61,6 +61,7 @@ jlongArray hookStatistics(JNIEnv* env, jclass) {
     return result;
 }
 
+jboolean probeHook(JNIEnv*, jclass, jboolean arm) { return hookProbe(arm); }
 jboolean hookEnabled(JNIEnv*, jclass, jboolean enabled) { return setHookEnabled(enabled); }
 
 jint flushStorage(JNIEnv*, jclass, jboolean synchronous, jlong timeout) {
@@ -122,6 +123,7 @@ const JNINativeMethod methods[] = {
     {"nativeOpen", "(Ljava/lang/String;IJII[B)Z", reinterpret_cast<void*>(openStorage)},
     {"nativeFlush", "(ZJ)I", reinterpret_cast<void*>(flushStorage)},
     {"nativeHookStats", "()[J", reinterpret_cast<void*>(hookStatistics)},
+    {"nativeHookProbe", "(Z)Z", reinterpret_cast<void*>(probeHook)},
     {"nativeHookEnabled", "(Z)Z", reinterpret_cast<void*>(hookEnabled)},
     {"nativeStats", "()[J", reinterpret_cast<void*>(statistics)},
     {"nativeClose", "(J)I", reinterpret_cast<void*>(closeStorage)},

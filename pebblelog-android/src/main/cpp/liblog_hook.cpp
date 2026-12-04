@@ -12,6 +12,7 @@ using Setter = void (*)(__android_logger_function);
 __android_logger_function platformLogger = nullptr;
 bool enabled = false;
 thread_local bool inCallback = false;
+thread_local bool probing = false, observed = false;
 enum Bucket { Accepted, Filtered, Dropped, Skipped, Invalid, Truncated };
 uint64_t counters[6]{};
 
@@ -73,6 +74,10 @@ void receive(const __android_log_message* item) {
         count(Invalid);
         return;
     }
+    if (probing && strcmp(item->tag, "PebbleLogProbe") == 0 && strcmp(item->message, "availability") == 0) {
+        observed = true;
+        return;
+    }
     inCallback = true;
     uint8_t tag[128], message[8192];
     uint16_t flags = 0;
@@ -90,6 +95,12 @@ void receive(const __android_log_message* item) {
     inCallback = false;
 }
 }  // namespace
+
+bool hookProbe(bool arm) {
+    probing = arm;
+    if (arm) observed = false;
+    return observed;
+}
 
 void hookStats(uint64_t (&values)[6]) {
     for (size_t i = 0; i < 6; ++i) values[i] = __atomic_load_n(&counters[i], __ATOMIC_RELAXED);
