@@ -115,3 +115,25 @@ As each capability is implemented, add tests for:
 
 - **JNI 与 R8。** 对 AAR 中的 `classes.jar` 执行 `javap -p -s`，按声明类、方法名、JVM 描述符及静态性核对 C++ 注册表和接收参数。宿主仅使用 AAR 随包提供的 JNI 保留规则，启用 R8 压缩和混淆。在设备上启动 Release，验证注册、初始化、写入并读回已知日志。保留 mapping 和运行结果。
 - **包体积。** 对同一宿主分别构建未接入和已接入 SDK 的 Release APK。固定工具链、minSdk、ABI、功能开关和 R8 设置，记录宿主是否已使用 Kotlin 标准库。报告两份 APK 的字节数和差值，分别列出 DEX 与各 ABI 的 `.so` 大小。AAR 大小单列。
+
+## 7. Android 页大小兼容验收
+
+验证对象是交付给宿主的 Native 库和最终可安装 APK。记录构建版本、产物名称及 SHA-256，让静态检查和设备结果能追溯到同一构建。[构建基线与已知的 32 位运行库约束](../adr/0002-android-build-baseline-and-page-size.md)
+
+| 检查 | 方法 | PASS 判据 |
+|---|---|---|
+| ELF 段对齐 | 列出并解包 AAR 与最终 APK（含拆分 APK）的 Native 库。对 `arm64-v8a`、`armeabi-v7a`、`x86_64` 的每个 `.so` 运行指定 NDK 的 `llvm-readelf -lW <so>`，包括第三方预编译库及随包 C++ 运行库 | 三个 ABI 齐全。每个 `PT_LOAD` 的 `p_align` 至少为 `0x4000`，文件偏移和虚拟地址对该对齐值同余。保存库清单及工具输出 |
+| APK ZIP 对齐 | 在交付 APK 中检查 `lib/<abi>/*.so` 条目及其压缩方式，对每个含 Native 库的最终 APK 执行 Build Tools 36.0.0 的 `zipalign -c -P 16 -v 4 <apk>`。若交付 AAB，从该 AAB 生成 APK 后检查 | 预期的 Native 库存在、以未压缩方式打包，数据起点按 16 KB 对齐，且 `zipalign` 退出码为 0。缺失或被压缩的条目不能用该命令的成功结果代替验证 |
+| 设备页大小及加载 | 分别选用 4 KB 和 16 KB 的真机或模拟器。执行 `adb -s <serial> shell getconf PAGE_SIZE`，安装同一构建的匹配 APK，启动 Sample 并调用 JNI Smoke | 两次分别实测到 `4096` 和 `16384`，两端均成功加载并返回预期值。16 KB 设备使用原生 16 KB 模式验收，不能依靠页大小兼容模式通过 |
+
+静态检查覆盖全部三个 ABI。设备报告按实测组合列出设备、API、ABI、页大小、APK 和 Logcat。最低支持版本 API 23 须有安装与运行覆盖。设备和官方工具的操作依据见 [Android 16 KB 页指南](https://developer.android.com/guide/practices/page-sizes)及 [zipalign 参数](https://developer.android.com/tools/zipalign)。
+
+### mmap 实现后的双设备用例
+
+以下用例在 4 KB 和 16 KB 页环境分别执行。记录运行时 `sysconf(_SC_PAGESIZE)` 或 `getpagesize()` 的值，与同一设备的 `getconf` 比对。
+
+1. 在 Sample 私有目录创建文件并写入已知序列，覆盖页边界前后、非页对齐的逻辑起点和跨窗口写入。扩展文件后读回内容，核对长度、序号和校验值。
+2. 触发文件轮转并重开，验证最后一个完整帧和下一文件首帧。覆盖缩短文件及重新映射的边界，检查没有访问失效映射、`SIGBUS` 或数据损坏。
+3. 在专用 Sample 写入途中制造异常退出，重启后校验已提交的完整帧和顺序，确认最后一个不完整帧未被接受，再验证能继续追加。保留退出前后的文件、校验结果与 Logcat。
+
+H2 的工程 Smoke 只验证到库加载。存储实现前，该组 mmap 用例记 `SKIPPED`。需要验收时缺少匹配设备或组件记 `BLOCKED`，实测段对齐、打包、加载或数据校验不合格记 `FAIL`。三层均有通过证据后才能将完整页面兼容性标为 `PASS`。

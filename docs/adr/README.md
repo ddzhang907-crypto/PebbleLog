@@ -2,7 +2,10 @@
 
 ADRs record consequential technical decisions, their context and trade-offs.
 
-已采纳的决策见 [ADR-0001 Android 管理层采用 Kotlin](0001-kotlin-android-layer.md)。
+**已采纳的决策**
+
+- [ADR-0001 Android 管理层采用 Kotlin](0001-kotlin-android-layer.md)
+- [ADR-0002 Android 构建基线、最低 API 与页面兼容性](0002-android-build-baseline-and-page-size.md)
 
 Create an ADR when a decision materially affects one or more of:
 

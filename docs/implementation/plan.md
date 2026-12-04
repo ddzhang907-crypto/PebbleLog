@@ -57,13 +57,13 @@ Do not implement scripts until the actual project structure and build tasks exis
 
 Tasks:
 
-- [ ] Create Android Library and Sample project in a separate approved task.
-- [ ] 确定 Gradle Wrapper、AGP、Kotlin 编译器、JDK、SDK、NDK 和 CMake 版本，对齐 Kotlin 与 Java 的 JVM 编译目标。Gradle 脚本可选 Groovy DSL 或 Kotlin DSL。
-- [ ] Identify available ABI targets.
-- [ ] Create `scripts/doctor.ps1`.
-- [ ] Create `scripts/verify.ps1` with fast/device/full levels.
-- [ ] Define test report output under `artifacts/test-runs/`.
-- [ ] Create sample install/run and evidence collection scripts.
+- [x] H2-01 确定 Android 工具链、最低 API 23、Groovy DSL 和三个目标 ABI，制定多电脑恢复步骤及 4 KB / 16 KB 页验收规范。[开发环境](../engineering/DEVELOPMENT_ENVIRONMENT.md) · [ADR-0002](../adr/0002-android-build-baseline-and-page-size.md)
+- [ ] H2-02 按基线创建 Wrapper、Kotlin Android Library、Sample 和 C++17 JNI Smoke。构建 AAR/APK，核对 Java/Kotlin 1.8 字节码和 Java 调用，逐 ABI 检查所有交付 ELF 与最终 APK ZIP 对齐，在 4 KB 和 16 KB 设备上验证加载。
+- [ ] H2-03 创建 `scripts/doctor.ps1`，核对指定版本、SDK 组件、ADB 设备和实际页大小，报告缺项。
+- [ ] H2-04 创建 `scripts/run-sample.ps1`，按设备序列号安装、启动 Sample，保留运行结果和 Logcat。
+- [ ] H2-05 创建 `scripts/verify.ps1` 和 `scripts/collect-evidence.ps1`，从工程发现真实任务，支持 fast/device/full，将构建、测试和设备证据归档到 `artifacts/test-runs/<run-id>/`。
+
+H2 的 Native Smoke 验证库加载。mmap 创建、写入、轮转和异常恢复在存储引擎实现后分别用 4 KB 和 16 KB 设备验收。[页面兼容测试方法](../testing/strategy.md)
 
 ## H3 — Architecture Documentation Loop
 

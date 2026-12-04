@@ -472,6 +472,8 @@ __android_log_logd_logger(log_message);
 -   应用线程只负责轻量封装并将日志放入有界队列。
 -   不允许多个线程无保护地修改同一个 mmap 写入偏移。
 -   不允许无限增长的内存队列。
+-   同时支持 4 KB 和 16 KB 系统页。用 `sysconf(_SC_PAGESIZE)` 或 `getpagesize()` 获取实际页大小，禁止把 4096 硬编码为系统页大小。
+-   将 `mmap` 文件偏移向下对齐到实际页边界。映射长度须覆盖页内偏移和所需数据，检查加法溢出及文件末尾。先成功扩展文件再访问新增区域。缩短文件或切换窗口前，须确保旧映射不再被访问，防止 `SIGBUS` 和数据损坏。
 
 ### 建议写入流程
 
@@ -678,7 +680,7 @@ Frame 至少包含：
 
 注意：
 
--   API 23 以下的 Keystore 算法支持存在差异，必须通过技术 Spike 验证。
+-   在最低支持版本 API 23 上验证所需的 Keystore 算法、密钥生成和解密流程。
 -   若无法提供安全密钥保护，应明确报告加密不可用，不得悄悄退化为明文或自制弱加密。
 -   密钥丢失、Keystore 重置或密钥失效时，必须报告旧日志不可解密。
 -   不得把密钥写入普通 Logcat、异常堆栈或明文配置文件。
@@ -835,7 +837,7 @@ Android API 30+ 使用 `ActivityManager.getHistoricalProcessExitReasons()`
 -   API 31+：通过 `ApplicationExitInfo` 获取系统可提供的 Native Crash
     tombstone。
 -   API 30：记录可用退出原因，但不承诺获得 Native tombstone。
--   API 21--29：不承诺通过公开 API 获得完整 Native Crash 堆栈。
+-   API 23--29：不承诺通过公开 API 获得完整 Native Crash 堆栈。
 -   后续如需更完整能力，再评估 xCrash、Crashpad 或其他成熟方案。
 -   如果集成第三方 Crash Handler，必须评估与宿主已有 Crash SDK
     的冲突、信号处理链、许可证、ABI 和符号化流程。
@@ -923,7 +925,7 @@ Android API 30+ 使用 `ActivityManager.getHistoricalProcessExitReasons()`
 
 ## 5.3 推荐仓库结构
 
-以下为目标目录示意。`.kt` 是管理层实现文件。Gradle 构建脚本可选 Groovy DSL（`.gradle`）或 Kotlin DSL（`.gradle.kts`），与 SDK 实现语言独立。
+以下为目标目录示意。Android 管理层使用 Kotlin（`.kt`），Gradle 构建脚本使用 Groovy DSL（`.gradle`）。
 
 ``` text
 PebbleLog/
@@ -1148,24 +1150,18 @@ LogStats stats = PebbleLog.getStats();
 
 # 10. Android 版本与 ABI 兼容策略
 
-## 10.1 首轮目标
+## 10.1 Android 构建与支持范围
 
-建议：
-
--   `minSdkVersion = 21`，但具体 Native 依赖必须验证 API 21 可用性。
--   `compileSdk` 使用实施时最新稳定版本。
--   Java 调用方以 Java 8 语言特性为基线。配置 Kotlin/JVM 与 Java 编译任务时须对齐字节码目标，验证 Java 调用方可直接消费 AAR。
--   Native 使用 C++17。
--   CMake 构建。
--   目标 ABI：`arm64-v8a`、`armeabi-v7a`、`x86_64`。
--   `x86` 是否提供，由实际设备和包体积需求决定。
+-   最低支持 Android 6.0（`minSdk = 23`），API 21/22 不在支持范围内。编译平台固定为 API 37.2，`targetSdk = 37`。
+-   JDK 23 运行 Gradle Wrapper 9.6.0。AGP 9.4.1 提供 Built-in Kotlin 2.2.10，Java 与 Kotlin 均生成 JVM 1.8 字节码。验证 Java 和 Kotlin 调用方可直接消费同一个 AAR。
+-   使用 Build Tools 36.0.0、NDK 29.0.14206865（r29）、CMake 3.22.1 和 C++17。目标 ABI 为 `arm64-v8a`、`armeabi-v7a`、`x86_64`。[开发环境与版本配置](../engineering/DEVELOPMENT_ENVIRONMENT.md)
 -   使用 Android 内部存储，不要求外部存储权限。
 
 ## 10.2 关键 API 能力矩阵
 
   能力                                          最低版本/限制
   --------------------------------------------- -------------------------------------------------
-  mmap 文件存储                                 Android 21 起可使用，仍需处理映射和文件扩展边界
+  mmap 文件存储                                 项目支持 API 23 起，须处理系统页大小和文件扩展边界
   `__android_log_set_logger`                    API 30 起
   `__android_log_logd_logger`                   API 30 起
   `ApplicationExitInfo`                         API 30 起
@@ -1175,11 +1171,13 @@ LogStats stats = PebbleLog.getStats();
 
 ## 10.3 兼容性要求
 
--   API 21--29：基础日志、Native 写入和 mmap 必须可用。
+-   API 23--29：基础日志、Native 写入和 mmap 必须可用。
 -   API 30：增加可选 liblog Hook 和 ApplicationExitInfo。
 -   API 31+：支持系统可提供的 Native Crash tombstone Trace。
 -   不支持某项高级能力时，基础日志必须继续工作。
 -   不能因为某个 API 不存在导致 SDK 初始化失败。
+
+16 KB 页面兼容是发布要求。三个目标 ABI 的每个交付 `.so`（含第三方预编译库及随包运行库）的每个 ELF `PT_LOAD` 段都必须至少按 16 KB 对齐。最终宿主 APK 中未压缩 Native 库的 ZIP 数据起点也必须按 16 KB 对齐。存储引擎还须满足第 4.5 节的运行时映射要求。[构建与页面兼容决策](../adr/0002-android-build-baseline-and-page-size.md)
 
 ------------------------------------------------------------------------
 
@@ -1220,7 +1218,7 @@ LogStats stats = PebbleLog.getStats();
 
 至少覆盖：
 
--   Android 5.0/API 21。
+-   Android 6.0/API 23。
 -   Android 10/API 29。
 -   Android 11/API 30。
 -   Android 12/API 31。
@@ -1228,6 +1226,8 @@ LogStats stats = PebbleLog.getStats();
 -   arm64-v8a 真机。
 -   armeabi-v7a 设备或模拟器。
 -   x86_64 模拟器。
+
+在 4 KB 和 16 KB 页设备上分别用 `adb shell getconf PAGE_SIZE` 确认 4096 和 16384，并运行 Native 库加载测试。存储引擎实现后，两种环境都必须验证 mmap 文件创建、写入、轮转，以及异常退出后的重开和数据恢复。验收证据须包含 ELF 段、APK 打包和设备运行结果。[页面兼容测试方法](../testing/strategy.md)
 
 如果无法取得所有设备，必须在测试报告中说明实际覆盖范围，不能声称全部通过。
 
@@ -1470,7 +1470,7 @@ Spike，不允许仅凭推测直接定案。
 
   Logcat 自身日志重复     重复记录或递归          thread-local bypass 测试
 
-  Keystore 算法支持       低版本无法加密          API 21/23/26/30 真机/模拟器验证
+  Keystore 算法支持       低版本无法加密          API 23/26/30 真机/模拟器验证
 
   加密 Nonce              GCM 安全性              验证同一密钥下绝不复用 Nonce
 
