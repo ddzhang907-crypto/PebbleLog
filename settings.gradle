@@ -25,3 +25,10 @@ dependencyResolutionManagement {
 
 rootProject.name = 'PebbleLog'
 include ':pebblelog-android', ':pebblelog-sample'
+
+if (providers.gradleProperty('pebblelogDeliveryEvaluation').isPresent()) {
+    include ':evaluation:pebblelog', ':evaluation:host'
+    project(':evaluation').projectDir = file('tests/native-delivery')
+    project(':evaluation:pebblelog').projectDir = file('tests/native-delivery/candidate')
+    project(':evaluation:host').projectDir = file('tests/native-delivery/host')
+}

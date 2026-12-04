@@ -22,7 +22,7 @@ flowchart LR
 
 同一个 `JNI_OnLoad` 注册产品的两个静态方法和 `NativeSmoke` 的三个静态方法。Smoke 可以独立加载共享库，读取编译时 ABI 和 `sysconf(_SC_PAGESIZE)`，并做 64 位整数减法。两个桥接类的 R8 保留规则均随 AAR 分发。[产品注册表](../../pebblelog-android/src/main/cpp/native_bridge.cpp) · [Smoke 实现](../../pebblelog-android/src/main/cpp/native_smoke.cpp) · [Consumer rules](../../pebblelog-android/consumer-rules.pro)
 
-Smoke 仅依赖 JNI 和系统 C 接口，CMake 使用 `ANDROID_STL=none` 且关闭 C++ 异常与 RTTI。`c++_shared` 会把共享运行库及其 ABI 兼容责任带入宿主，r29 随附的 32 位 ARM 版本也未达到项目对齐要求。`c++_static` 会把所用运行库代码链接进每个使用它的共享库，多个库间传递 STL 对象、异常或内存所有权需要额外约束。本切片无需两者。引擎未来开始使用 STL 时再按实际宿主依赖和体积复核。[构建基线与运行库约束](../adr/0002-android-build-baseline-and-page-size.md)
+Smoke 仅依赖 JNI 和系统 C 接口，CMake 使用 `ANDROID_STL=none` 且关闭 C++ 异常与 RTTI。`c++_shared` 会把共享运行库及其 ABI 兼容责任带入宿主，r29 随附的 32 位 ARM 版本也未达到项目对齐要求。`c++_static` 会把所用运行库代码链接进每个使用它的共享库，多个库间传递 STL 对象、异常或内存所有权需要额外约束。本切片无需两者。V01-02 的独立测试工程通过真实 AAR 对比三种运行库及两种导入方式。推荐产品引擎沿用无 STL；公开 C 入口交付时采用 Prefab。当前正式产品仍只发布现有 JVM/JNI 接口。[混合宿主实测与裁决](../adr/0005-native-delivery.md)[构建基线与运行库约束](../adr/0002-android-build-baseline-and-page-size.md)
 
 ## V01-01 产品入口
 

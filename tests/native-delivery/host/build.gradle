@@ -1,0 +1,44 @@
+plugins {
+    id 'com.android.application'
+}
+
+apply from: rootProject.file('gradle/android-common.gradle')
+
+def mode = providers.gradleProperty('deliveryMode').getOrElse('baseline')
+def runtime = providers.gradleProperty('deliveryHostRuntime').getOrElse('c++_static')
+if (!(mode in ['baseline', 'prefab', 'explicit'])) {
+    throw new GradleException("Unexpected evaluation mode: $mode")
+}
+android {
+    namespace = 'dev.pebblelog.delivery'
+    defaultConfig {
+        applicationId = 'dev.pebblelog.delivery'
+        targetSdk = 37
+        buildConfigField 'boolean', 'WITH_SDK', (mode != 'baseline').toString()
+        externalNativeBuild.cmake {
+            arguments "-DANDROID_STL=$runtime", "-DDELIVERY_MODE=$mode"
+            if (mode == 'explicit') {
+                arguments "-DDELIVERY_AAR_DIR=${providers.gradleProperty('deliveryExtracted').get()}"
+            }
+        }
+    }
+    buildFeatures {
+        prefab = (mode == 'prefab')
+        buildConfig = true
+    }
+    buildTypes.release {
+        minifyEnabled = true
+        signingConfig = signingConfigs.debug
+        proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+    }
+    externalNativeBuild.cmake {
+        path = file('CMakeLists.txt')
+        version = '3.22.1'
+    }
+    packaging.jniLibs.useLegacyPackaging = false
+}
+dependencies {
+    if (mode != 'baseline') implementation files(providers.gradleProperty('deliveryAar').get())
+    // Match the Kotlin runtime included by the production AAR's module dependency.
+    implementation 'org.jetbrains.kotlin:kotlin-stdlib:2.2.10'
+}

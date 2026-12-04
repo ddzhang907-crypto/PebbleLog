@@ -1,0 +1,30 @@
+plugins {
+    id 'com.android.library'
+}
+
+apply from: rootProject.file('gradle/android-common.gradle')
+
+def runtime = providers.gradleProperty('deliveryRuntime').getOrElse('none')
+if (!(runtime in ['none', 'c++_static', 'c++_shared'])) {
+    throw new GradleException("Unexpected evaluation runtime: $runtime")
+}
+def product = rootProject.file('pebblelog-android')
+android {
+    namespace = 'dev.pebblelog'
+    sourceSets.main {
+        manifest.srcFile new File(product, 'src/main/AndroidManifest.xml')
+        kotlin.srcDir new File(product, 'src/main/kotlin')
+    }
+    defaultConfig {
+        consumerProguardFiles new File(product, 'consumer-rules.pro')
+        externalNativeBuild.cmake.arguments "-DANDROID_STL=$runtime"
+    }
+    buildFeatures.prefabPublishing = true
+    prefab {
+        pebblelog { headers = 'include' }
+    }
+    externalNativeBuild.cmake {
+        path = file('CMakeLists.txt')
+        version = '3.22.1'
+    }
+}

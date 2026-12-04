@@ -1,0 +1,10 @@
+cmake_minimum_required(VERSION 3.22.1)
+project(delivery_candidate LANGUAGES CXX)
+
+add_subdirectory("${CMAKE_CURRENT_LIST_DIR}/../../../pebblelog-android/src/main/cpp" product)
+target_sources(pebblelog PRIVATE probe.cpp)
+target_include_directories(pebblelog PRIVATE include)
+target_link_options(pebblelog PRIVATE "-Wl,--exclude-libs,ALL")
+if(NOT ANDROID_STL STREQUAL "none")
+    target_compile_definitions(pebblelog PRIVATE DELIVERY_USE_STL)
+endif()
