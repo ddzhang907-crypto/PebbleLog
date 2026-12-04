@@ -24,7 +24,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--serial", action="append", required=True)
     parser.add_argument("--offline", action="store_true")
-    parser.add_argument("--suite", choices=["keys", "frames", "compat", "security", "bench"], default="keys")
+    parser.add_argument("--suite", choices=["keys", "frames", "compat", "security", "bench", "crash"], default="keys")
     parser.add_argument("--cli", type=Path, help="Also check encrypted originals with the desktop CLI")
     args = parser.parse_args()
     if any(not s.startswith("emulator-") or not s[9:].isdigit() for s in args.serial):
@@ -43,10 +43,11 @@ def main():
         assert device("shell", "getprop", "ro.kernel.qemu").strip() == "1"
         api = device("shell", "getprop", "ro.build.version.sdk").strip()
         assert "Success" in device("install", "-r", str(apk))
-        runner = "KeyRunner" if args.suite == "keys" else "CryptoRunner"
+        diagnostic = args.suite == "crash"
+        runner = "DiagnosticRunner" if diagnostic else ("KeyRunner" if args.suite == "keys" else "CryptoRunner")
         phases = {"compat": ("create", "read", "compat"), "security": ("create", "read", "security"),
-                  "bench": ("bench",)}.get(args.suite, ("create", "read"))
-        label = "keys" if args.suite == "keys" else "frames"
+                  "bench": ("bench",), "crash": ("crash",)}.get(args.suite, ("create", "read"))
+        label = "diagnostics" if diagnostic else ("keys" if args.suite == "keys" else "frames")
         for phase in phases:
             device("shell", "am", "force-stop", PACKAGE)
             result = device("shell", "am", "instrument", "-w", "-e", "phase", phase,

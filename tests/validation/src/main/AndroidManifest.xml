@@ -1,5 +1,13 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <application android:allowBackup="false" android:label="PebbleLog validation" />
+    <application android:allowBackup="false" android:label="PebbleLog validation">
+        <provider android:name=".PlainCrashProcess" android:authorities="dev.pebblelog.validation.crypto.plaincrash"
+            android:exported="false" android:process=":plainCrash" />
+        <provider android:name=".EncryptedCrashProcess" android:authorities="dev.pebblelog.validation.crypto.encryptedcrash"
+            android:exported="false" android:process=":encryptedCrash" />
+        <provider android:name=".DiagnosticProcess" android:authorities="dev.pebblelog.validation.crypto.diagnosticfixture"
+            android:exported="false" android:process=":diagnosticFixture" />
+    </application>
+    <instrumentation android:name=".DiagnosticRunner" android:targetPackage="dev.pebblelog.validation.crypto" />
     <instrumentation android:name=".CryptoRunner" android:targetPackage="dev.pebblelog.validation.crypto" />
     <instrumentation android:name=".KeyRunner" android:targetPackage="dev.pebblelog.validation.crypto" />
 </manifest>

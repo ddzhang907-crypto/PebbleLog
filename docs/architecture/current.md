@@ -23,6 +23,8 @@ flowchart LR
     Writer -->|"默认 v1"| Store["私有 mmap 段"]
     Writer -->|"启用编解码"| Codec["v2 · 可选 LZ4 / AES-GCM"] --> Store
     Codec -->|"加密帧"| JCA["平台 Cipher 与 Android Keystore"]
+    Crash["可选 JVM Crash Handler"] --> Emergency["独立应急线程"] --> Journal["私有诊断文件"]
+    Crash --> Previous["宿主原 Handler"]
     Store -->|"本进程固定前缀 / 其他进程封存段"| Parser["共享 C++ Parser"]
     Parser --> Export["私有缓存 · 文本或 JSONL"]
     Parser --> Desktop["桌面 CLI · 文本、JSONL 或校验"]
@@ -60,6 +62,10 @@ flowchart LR
 ## v1 文件格式与解析
 
 `FrameBatch` 将完整记录编码为小端帧，按 64 KiB 目标组批。`format::scan` 从有界输入中回读同一格式。校验覆盖帧头和载荷，只有整帧的记录、序号和提交标记均有效才调用访问器。恢复调用方可以复用游标，区分预算耗尽、预分配空尾及损坏。该组件不依赖 Android 或文件系统，Windows 与两种 Android 页大小已通过同一套逐字节样本验证。[已定稿格式](../adr/0004-v01-storage-and-recovery.md#v1-二进制布局v01-04)
+
+## 应用进程诊断
+
+显式启用 Java Crash 后，JVM 未捕获异常处理器将事件交给独立应急线程，限时等待后调用安装前保存的 Handler。工作线程将包含进程、时间和会话上下文的诊断保存到 noBackup 下各进程独立的 `.pdiag` 文件。加密配置同样保护诊断文件。[异常处理和文件格式](../adr/0007-process-diagnostics.md)
 
 ## Android 密钥管理
 

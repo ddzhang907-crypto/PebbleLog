@@ -10,6 +10,7 @@ ADRs record consequential technical decisions, their context and trade-offs.
 - [ADR-0004 v0.1 记录大小、异常恢复、多进程导出与共享 C++ Parser](0004-v01-storage-and-recovery.md)
 - [ADR-0005 无 STL 与 Prefab 的 Native 交付方案](0005-native-delivery.md)
 - [ADR-0006 可选压缩与认证加密](0006-frame-codecs-and-keys.md)
+- [ADR-0007 应用进程异常诊断](0007-process-diagnostics.md)
 
 Create an ADR when a decision materially affects one or more of:
 
