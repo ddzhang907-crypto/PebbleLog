@@ -41,7 +41,7 @@ public:
 
     // Start once before sharing. Destroy only after all external callers have left.
     bool start(QueueLimits limits, WriterSink sink);
-    int offer(const RecordView& record, uint64_t* acceptedSequence = nullptr);
+    int offer(const RecordView& record, uint64_t* acceptedSequence = nullptr, bool nonblocking = false);
     FlushResult flush(bool synchronous, uint64_t deadlineNanos);
     FlushResult close(uint64_t deadlineNanos);
     QueueStats stats();

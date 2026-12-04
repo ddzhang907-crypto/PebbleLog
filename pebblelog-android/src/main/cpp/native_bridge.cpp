@@ -1,5 +1,6 @@
 #include "ingress.h"
 #include "engine.h"
+#include "liblog_hook.h"
 #include "policy.h"
 #include "format.h"
 
@@ -49,6 +50,8 @@ uint64_t deadline(jlong millis) {
     const auto duration = static_cast<uint64_t>(millis);
     return duration > (UINT64_MAX - now) / 1000000 ? UINT64_MAX : now + duration * 1000000;
 }
+
+jboolean hookEnabled(JNIEnv*, jclass, jboolean enabled) { return setHookEnabled(enabled); }
 
 jint flushStorage(JNIEnv*, jclass, jboolean synchronous, jlong timeout) {
     return static_cast<jint>(flushEngine(synchronous, deadline(timeout)));
@@ -108,6 +111,7 @@ const JNINativeMethod methods[] = {
     {"nativeConfigure", "([I[Ljava/lang/String;[I)Z", reinterpret_cast<void*>(configure)},
     {"nativeOpen", "(Ljava/lang/String;IJII[B)Z", reinterpret_cast<void*>(openStorage)},
     {"nativeFlush", "(ZJ)I", reinterpret_cast<void*>(flushStorage)},
+    {"nativeHookEnabled", "(Z)Z", reinterpret_cast<void*>(hookEnabled)},
     {"nativeStats", "()[J", reinterpret_cast<void*>(statistics)},
     {"nativeClose", "(J)I", reinterpret_cast<void*>(closeStorage)},
     {"nativeSnapshot", "(Ldev/pebblelog/internal/SnapshotVisitor;)Z", reinterpret_cast<void*>(snapshotStorage)},

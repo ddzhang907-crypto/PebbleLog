@@ -1,0 +1,1 @@
+-keep,allowoptimization class dev.pebblelog.validation.crypto.LiblogProbe { static native <methods>; }

@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.22.1)
+project(liblog_probe LANGUAGES C)
+add_library(liblog_probe SHARED liblog_probe.c)
+target_link_libraries(liblog_probe PRIVATE log dl)
+target_link_options(liblog_probe PRIVATE "-Wl,-z,max-page-size=16384")

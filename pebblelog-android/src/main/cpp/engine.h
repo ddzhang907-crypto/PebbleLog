@@ -15,6 +15,8 @@ EngineStats engineStats();
 void prepareEngine();
 bool startEngine(const char* privateRoot, size_t maxFileBytes, uint64_t maxStorageBytes, uint32_t retentionDays, uint32_t features = 0, const uint8_t* descriptor = nullptr);
 int admissionEngine(int priority, const uint8_t* tag, size_t tagSize);
+int writeCaptured(int priority, int source, uint16_t flags, const uint8_t* tag, size_t tagSize,
+                  const uint8_t* message, size_t messageSize);
 int writeEngine(int priority, int source, uint16_t flags, const uint8_t* tag, size_t tagSize,
                 const uint8_t* message, size_t messageSize);
 FlushResult flushEngine(bool synchronous, uint64_t deadline);

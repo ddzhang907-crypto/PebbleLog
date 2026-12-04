@@ -18,6 +18,7 @@ struct IngressPolicy {
 };
 struct Outputs { bool allowed, mirror, storage; };
 bool installPolicy(const IngressPolicy& policy);
+bool tryOutputsFor(int priority, const uint8_t* tag, size_t size, Outputs& out);
 Outputs outputsFor(int priority, const uint8_t* tag, size_t n);
 void queueSettings(uint32_t& records, uint32_t& bytes, uint32_t& interval);
 bool mirrorLog(int priority, const uint8_t* tag, size_t tagSize, const uint8_t* message, size_t size);

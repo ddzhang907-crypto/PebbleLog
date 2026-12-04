@@ -20,6 +20,7 @@ internal object NativeBridge {
     @JvmStatic external fun nativeConfigure(settings: IntArray, names: Array<String>, levels: IntArray): Boolean
     @JvmStatic external fun nativeOpen(privateRoot: String, maxFileBytes: Int, maxStorageBytes: Long, retentionDays: Int, features: Int, descriptor: ByteArray?): Boolean
     @JvmStatic external fun nativeFlush(synchronous: Boolean, timeoutMillis: Long): Int
+    @JvmStatic external fun nativeHookEnabled(enabled: Boolean): Boolean
     @JvmStatic external fun nativeStats(): LongArray
     @JvmStatic external fun nativeClose(timeoutMillis: Long): Int
     @JvmStatic external fun nativeSnapshot(collector: SnapshotVisitor): Boolean

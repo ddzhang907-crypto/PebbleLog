@@ -55,8 +55,7 @@ bool installPolicy(const IngressPolicy& p) {
     return true;
 }
 
-Outputs outputsFor(int priority, const uint8_t* tag, size_t n) {
-    pthread_rwlock_rdlock(&policyLock);
+static Outputs selectOutputs(int priority, const uint8_t* tag, size_t n) {
     int minimum = policy.minimum;
     size_t longest = 0;
     for (size_t i = 0; i < policy.count; ++i) {
@@ -65,7 +64,19 @@ Outputs outputsFor(int priority, const uint8_t* tag, size_t n) {
         if (!r.prefix && n == r.size) { minimum = r.minimum; break; }
         if (r.prefix && r.size > longest) { longest = r.size; minimum = r.minimum; }
     }
-    Outputs result{priority >= minimum && priority <= 7, policy.mirror, policy.storage};
+    return {priority >= minimum && priority <= 7, policy.mirror, policy.storage};
+}
+
+bool tryOutputsFor(int priority, const uint8_t* tag, size_t n, Outputs& out) {
+    if (pthread_rwlock_tryrdlock(&policyLock) != 0) return false;
+    out = selectOutputs(priority, tag, n);
+    pthread_rwlock_unlock(&policyLock);
+    return true;
+}
+
+Outputs outputsFor(int priority, const uint8_t* tag, size_t n) {
+    pthread_rwlock_rdlock(&policyLock);
+    const Outputs result = selectOutputs(priority, tag, n);
     pthread_rwlock_unlock(&policyLock);
     return result;
 }

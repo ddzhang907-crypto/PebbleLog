@@ -19,6 +19,9 @@ flowchart LR
     Encode -->|"正式构建"| Filter["级别和 Tag 过滤"]
     Filter --> Queue["有界 FIFO"]
     Filter -->|"配置允许"| Logcat["系统 Logcat"]
+    ProcessLog["当前进程 Java / NDK liblog"] --> Hook["可选进程 Logger · API 30+"]
+    Hook -->|"默认转发"| Logcat
+    Hook -->|"通过规则 · 来源 3 · 尝试入队"| Queue
     Queue --> Writer["Writer · v1 帧"]
     Writer -->|"默认 v1"| Store["私有 mmap 段"]
     Writer -->|"启用编解码"| Codec["v2 · 可选 LZ4 / AES-GCM"] --> Store
@@ -113,6 +116,8 @@ Writer 在整帧将超出段大小前轮转。新段头记录实际首条接收�
 `Log` 提供 VERBOSE 至 ASSERT 的静态方法、Throwable 重载、`println`、`isLoggable`、`getStackTraceString` 与 Java 可用的惰性 Debug 消息。默认最低级别对可调试宿主为 DEBUG，其他宿主为 INFO。不可变 Config 支持最多 64 个规则，每个规则名最多 128 个 UTF-8 字节。精确匹配优先，其次取最长前缀，最后取全局阈值；阈值 8 可关闭某一规则。JVM 在构造堆栈或调用 Supplier 前先筛选，Native 入队前再核对同一配置。队列条数、字节数和异步封帧周期可配置。已打开会话拒绝冲突配置。
 
 Logcat 镜像默认开启，可通过 `setLogcatEnabled(false)` 关闭。不开存储时会报告 `LOGCAT_ONLY` 或 `DISABLED`；存储或桥接故障时可走平台回退。正常入队后，平台输出失败只增加故障计数。镜像按 UTF-8 边界分块、显示内嵌 NUL，原始私有记录保持精确字节。Native 使用系统提供的 NDK `liblog`，AAR 无需携带额外共享库。Tag、正文和堆栈均须由宿主在调用前处理敏感内容。Java 向有多个引用类型重载的方法传 null 字面量时，可写 `(String) null` 明确参数类型。[门面与常量](../../pebblelog-android/src/main/kotlin/dev/pebblelog/Log.kt) · [原生输出策略](../../pebblelog-android/src/main/cpp/policy.cpp)
+
+API 30+ 可显式安装进程级 Logger。平台接收原始条目，私有副本遵循级别和标签规则及队列限制。宿主须协调当前进程的槽位和其他 Logger。[接入与边界](../adr/0008-process-liblog.md)
 
 ## H2-02 实测覆盖
 

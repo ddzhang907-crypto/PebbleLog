@@ -8,11 +8,16 @@ android {
         targetSdk = 37
         versionCode = 1
         versionName = '1'
+        externalNativeBuild.cmake.arguments '-DANDROID_STL=none'
+    }
+    externalNativeBuild.cmake {
+        path = file('src/main/cpp/CMakeLists.txt')
+        version = '3.22.1'
     }
     buildTypes.release {
         minifyEnabled = true
         signingConfig = signingConfigs.debug
-        proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+        proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
     }
 }
 

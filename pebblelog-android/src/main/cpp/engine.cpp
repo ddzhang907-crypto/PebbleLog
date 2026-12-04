@@ -30,8 +30,10 @@ EngineStats last{};
 
 class Guard {
 public:
-    explicit Guard(pthread_mutex_t& m) : mutex_(m) { pthread_mutex_lock(&mutex_); }
-    ~Guard() { pthread_mutex_unlock(&mutex_); }
+    explicit Guard(pthread_mutex_t& m, bool nonblocking = false) :
+        locked(nonblocking ? pthread_mutex_trylock(&m) == 0 : pthread_mutex_lock(&m) == 0), mutex_(m) {}
+    ~Guard() { if (locked) pthread_mutex_unlock(&mutex_); }
+    const bool locked;
 private:
     pthread_mutex_t& mutex_;
 };
@@ -43,11 +45,12 @@ void release(Session* s) {
     }
 }
 struct Lease {
-    Session* session;
-    int absent;
-    bool prepared;
-    Lease() {
-        Guard lock(registry);
+    Session* session = nullptr;
+    int absent = kQueueFull;
+    bool prepared = false;
+    explicit Lease(bool nonblocking = false) {
+        Guard lock(registry, nonblocking);
+        if (!lock.locked) return;
         session = current;
         absent = missing;
         prepared = configured;
@@ -55,6 +58,16 @@ struct Lease {
     }
     ~Lease() { release(session); }
 };
+
+int enqueue(Session& session, int priority, int source, uint16_t flags, const uint8_t* tag, size_t tagSize,
+            const uint8_t* message, size_t messageSize, bool nonblocking) {
+    timespec ts{};
+    if (clock_gettime(CLOCK_REALTIME, &ts) != 0) return kUnavailable;
+    const int64_t millis = static_cast<int64_t>(ts.tv_sec) * 1000 + ts.tv_nsec / 1000000;
+    RecordView record{0, millis, monotonicNanos(), getpid(), gettid(), static_cast<uint8_t>(priority),
+        static_cast<uint8_t>(source), flags, tag, tagSize, message, messageSize};
+    return session.queue.offer(record, nullptr, nonblocking);
+}
 
 void* runRecovery(void* context) {
     auto* s = static_cast<Session*>(context);
@@ -161,17 +174,23 @@ int writeEngine(int priority, int source, uint16_t flags, const uint8_t* tag, si
             return mirrorLog(priority, tag, tagSize, message, messageSize) ? kLogcatOnly : kUnavailable;
         return outputs.storage ? active.absent : kUnavailable;
     }
-    timespec ts{};
-    if (clock_gettime(CLOCK_REALTIME, &ts) != 0) return kUnavailable;
-    const int64_t millis = static_cast<int64_t>(ts.tv_sec) * 1000 + ts.tv_nsec / 1000000;
-    RecordView record{0, millis, monotonicNanos(), getpid(), gettid(), static_cast<uint8_t>(priority),
-        static_cast<uint8_t>(source), flags, tag, tagSize, message, messageSize};
-    const int result = active.session->queue.offer(record);
+    const int result = enqueue(*active.session, priority, source, flags, tag, tagSize, message, messageSize, false);
     if (outputs.mirror && (result == kAccepted || result == kUnavailable)) {
         const bool sent = mirrorLog(priority, tag, tagSize, message, messageSize);
         if (result == kUnavailable && sent) return kLogcatOnly;
     }
     return result;
+}
+
+int writeCaptured(int priority, int source, uint16_t flags, const uint8_t* tag, size_t tagSize,
+                  const uint8_t* message, size_t messageSize) {
+    Lease active(true);
+    if (!active.session) return active.absent;
+    Outputs outputs{};
+    if (!tryOutputsFor(priority, tag, tagSize, outputs)) return kQueueFull;
+    if (!outputs.allowed) return kFiltered;
+    if (!outputs.storage) return kUnavailable;
+    return enqueue(*active.session, priority, source, flags, tag, tagSize, message, messageSize, true);
 }
 
 bool visitEngineSnapshot(SnapshotVisit visit, void* context) {

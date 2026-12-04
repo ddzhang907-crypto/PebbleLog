@@ -12,8 +12,10 @@ constexpr uint64_t kBillion = 1000000000;
 
 struct Lock {
     pthread_mutex_t* mutex;
-    explicit Lock(pthread_mutex_t& m) : mutex(&m) { pthread_mutex_lock(mutex); }
-    ~Lock() { pthread_mutex_unlock(mutex); }
+    explicit Lock(pthread_mutex_t& m, bool nonblocking = false) : mutex(&m) {
+        if (nonblocking ? pthread_mutex_trylock(&m) != 0 : pthread_mutex_lock(&m) != 0) mutex = nullptr;
+    }
+    ~Lock() { if (mutex) pthread_mutex_unlock(mutex); }
 };
 
 timespec absoluteTime(uint64_t nanos) {
@@ -81,7 +83,7 @@ void WriterQueue::append(const Entry& entry) {
     pthread_cond_broadcast(&changed_);
 }
 
-int WriterQueue::offer(const RecordView& input, uint64_t* acceptedSequence) {
+int WriterQueue::offer(const RecordView& input, uint64_t* acceptedSequence, bool nonblocking) {
     if (input.priority < 2 || input.priority > 7 || !input.tag || !input.tagSize ||
         (input.messageSize && !input.message)) return kInvalidArgument;
     const bool high = input.priority >= 5;
@@ -98,7 +100,8 @@ int WriterQueue::offer(const RecordView& input, uint64_t* acceptedSequence) {
 
     uint64_t sequence;
     {
-        Lock lock(mutex_);
+        Lock lock(mutex_, nonblocking);
+        if (!lock.mutex) { free(copy); return kQueueFull; }
         int result = unavailable();
         if (result == kAccepted && (oversize || stats_.queuedRecords >= recordLimit ||
             stats_.queuedBytes > byteLimit - input.tagSize - input.messageSize)) {
