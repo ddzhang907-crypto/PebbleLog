@@ -18,6 +18,7 @@ SUITES = {
     "bench": ("CryptoRunner", "frames", ("bench",)),
     "crash": ("DiagnosticRunner", "diagnostics", ("crash",)),
     "watchdog": ("DiagnosticRunner", "diagnostics", ("watchdog",)),
+    "history": ("DiagnosticRunner", "diagnostics", ("history",)),
 }
 
 

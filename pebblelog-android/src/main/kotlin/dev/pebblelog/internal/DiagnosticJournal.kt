@@ -17,9 +17,7 @@ import javax.crypto.Cipher
 import org.json.JSONObject
 
 internal class DiagnosticJournal(app: Context, encrypted: Boolean) : Closeable {
-    val process: String = if (android.os.Build.VERSION.SDK_INT >= 28) android.app.Application.getProcessName()
-        else (app.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).runningAppProcesses
-            ?.firstOrNull { it.pid == Process.myPid() }?.processName ?: throw IOException("process_unavailable")
+    val process = processName(app)
     val started = System.currentTimeMillis()
     private val sequence = AtomicLong()
     private val key: FrameKey?
@@ -91,6 +89,10 @@ internal class DiagnosticJournal(app: Context, encrypted: Boolean) : Closeable {
     override fun close() { key?.close() }
 
     companion object {
+        fun processName(app: Context): String = if (android.os.Build.VERSION.SDK_INT >= 28) android.app.Application.getProcessName()
+            else (app.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).runningAppProcesses
+                ?.firstOrNull { it.pid == Process.myPid() }?.processName ?: throw IOException("process_unavailable")
+
         const val ROOT = "pebblelog-diagnostics"
         private const val MAX_PAYLOAD = 2 * 1024 * 1024
         private val MAGIC = "PBD1".toByteArray(Charsets.US_ASCII)

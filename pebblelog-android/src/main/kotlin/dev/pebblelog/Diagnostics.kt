@@ -5,6 +5,7 @@ import android.os.Handler
 import android.os.HandlerThread
 import dev.pebblelog.internal.DiagnosticJournal
 import dev.pebblelog.internal.MainWatchdog
+import dev.pebblelog.internal.ExitHistoryJob
 import java.io.PrintWriter
 import java.io.Writer
 import java.util.concurrent.CountDownLatch
@@ -12,16 +13,19 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 enum class CaptureStatus { DISABLED, ACTIVE, UNAVAILABLE }
+enum class ExitHistoryStatus { DISABLED, UNSUPPORTED, SECONDARY_PROCESS, RUNNING, COMPLETE, UNAVAILABLE }
 
 object Diagnostics {
     @Volatile private var status = CaptureStatus.DISABLED
     @Volatile private var watchdogStatus = CaptureStatus.DISABLED
     @Volatile private var session: Capture? = null
+    @JvmStatic fun getExitHistoryStatus(): ExitHistoryStatus = ExitHistoryJob.state
     @JvmStatic fun getWatchdogStatus(): CaptureStatus = watchdogStatus
     @JvmStatic fun getCrashStatus(): CaptureStatus = status
 
     @Synchronized
     internal fun start(app: Context, options: PebbleLog.Options) {
+        if (options.exitHistory) ExitHistoryJob.start(app, options.encryption)
         val crash = options.crashCapture
         val timeout = options.watchdogMillis
         if (!crash && timeout == 0L) return
@@ -62,6 +66,7 @@ object Diagnostics {
 
     @Synchronized
     internal fun stop() {
+        ExitHistoryJob.stop()
         session?.stop()
         session = null
         status = CaptureStatus.DISABLED

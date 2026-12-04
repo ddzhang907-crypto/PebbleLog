@@ -15,7 +15,7 @@ object PebbleLog {
 
     internal data class Options(
         val fileSize: Int = 8 * 1024 * 1024, val storageSize: Long = 64L * 1024 * 1024,
-        val days: Int = 7, val compression: Boolean = false, val encryption: Boolean = false, val crashCapture: Boolean = false, val watchdogMillis: Long = 0, val minimum: Int = 0, val mirror: Boolean = true, val storage: Boolean = true,
+        val days: Int = 7, val compression: Boolean = false, val encryption: Boolean = false, val crashCapture: Boolean = false, val watchdogMillis: Long = 0, val exitHistory: Boolean = false, val minimum: Int = 0, val mirror: Boolean = true, val storage: Boolean = true,
         val records: Int = 8192, val bytes: Int = 4 * 1024 * 1024, val interval: Int = 1000,
         val exact: Map<String, Int> = emptyMap(), val prefixes: Map<String, Int> = emptyMap()
     )
@@ -23,6 +23,7 @@ object PebbleLog {
     class Config private constructor(internal val options: Options) {
         class Builder {
             private var options = Options()
+            fun setExitHistoryEnabled(enabled: Boolean) = apply { options = options.copy(exitHistory = enabled) }
             fun setWatchdogTimeoutMillis(value: Long) = apply { options = options.copy(watchdogMillis = value) }
             fun setCrashCaptureEnabled(enabled: Boolean) = apply { options = options.copy(crashCapture = enabled) }
             fun setEncryptionEnabled(enabled: Boolean) = apply { options = options.copy(encryption = enabled) }
@@ -47,7 +48,7 @@ object PebbleLog {
 
         internal fun valid(): Boolean = with(options) {
             (watchdogMillis == 0L || watchdogMillis in 500L..60000L) &&
-                (!(encryption || crashCapture || watchdogMillis > 0) || storage) && fileSize >= 328102 + (if (compression || encryption) 48 else 0) +
+                (!(encryption || crashCapture || watchdogMillis > 0 || exitHistory) || storage) && fileSize >= 328102 + (if (compression || encryption) 48 else 0) +
                 (if (encryption) 104 else 0) && storageSize >= fileSize && days in 1..36500 &&
                 (minimum == 0 || minimum in 2..8) && records in 1..65536 && bytes in 1..64 * 1024 * 1024 &&
                 interval in 1..60000 && exact.size + prefixes.size <= 64 &&

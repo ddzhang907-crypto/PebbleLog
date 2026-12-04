@@ -56,6 +56,14 @@ open class DiagnosticProcess : ContentProvider() {
         val app = requireNotNull(context)
         val marker = requireNotNull(arg).also { require(it.matches(Regex("validation-[a-f0-9]{12}"))) }
         if (method.startsWith("watchdog-")) return watchdog(method)
+        if (method == "history-secondary") {
+            val cfg = PebbleLog.Config.Builder().setExitHistoryEnabled(true).setLogcatEnabled(false).build()
+            check(PebbleLog.init(app, cfg) == PebbleLog.InitResult.ENGINE_NOT_READY)
+            val until = SystemClock.elapsedRealtime() + 10000
+            while (PebbleLog.getInitializationResult() == PebbleLog.InitResult.ENGINE_NOT_READY &&
+                SystemClock.elapsedRealtime() < until) Thread.sleep(5)
+            return Bundle().apply { putString("state", Diagnostics.getExitHistoryStatus().name) }
+        }
         val enabled = method != "off"
         val original = requireNotNull(Thread.getDefaultUncaughtExceptionHandler())
         val chain = Thread.UncaughtExceptionHandler { t, e ->

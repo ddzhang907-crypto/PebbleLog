@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
 import java.io.File
+import dev.pebblelog.*
 
 class DiagnosticRunner : Instrumentation() {
     private lateinit var run: String
@@ -29,8 +30,9 @@ class DiagnosticRunner : Instrumentation() {
         close?.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)
     }
 
-    private fun crash() {
-        for (mode in listOf("off", "plain", "encrypted", "restore")) {
+    private fun crash(modes: List<String> = listOf("off", "plain", "encrypted", "restore")): Map<String, Int> {
+        val pids = mutableMapOf<String, Int>()
+        for (mode in modes) {
             val suffix = when (mode) { "plain" -> "plainCrash"; "encrypted" -> "encryptedCrash"; else -> "diagnosticFixture" }
             val process = targetContext.packageName + ":" + suffix
             val folder = folder(process)
@@ -40,6 +42,7 @@ class DiagnosticRunner : Instrumentation() {
             val pid = reply.getInt("pid")
             val lifetime = requireNotNull(reply.getBinder("lifetime"))
             check(pid > 0 && pid != android.os.Process.myPid())
+            pids[mode] = pid
             if (mode == "restore") continue
             val chain = File(targetContext.filesDir, run + "-" + mode + ".chain")
             val died = java.util.concurrent.CountDownLatch(1)
@@ -64,6 +67,7 @@ class DiagnosticRunner : Instrumentation() {
             check(data.getString("thread") == "pebble-crash-fixture" && data.getString("stack").contains("fixture cause"))
             check(!data.toString().contains("synthetic-private"))
         }
+        return pids
     }
 
     private fun watchdog() {
@@ -94,12 +98,58 @@ class DiagnosticRunner : Instrumentation() {
         check(seen().size == 3 && seen().last().getString("kind") == "SUSPECTED_ANR")
     }
 
+    private fun history() {
+        val sdk = android.os.Build.VERSION.SDK_INT
+        val pid = if (sdk >= 30) crash(listOf("plain")).getValue("plain") else -1
+        val exit = if (sdk >= 30) {
+            val manager = targetContext.getSystemService(android.content.Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+            val deadline = SystemClock.elapsedRealtime() + 10000
+            var found: android.app.ApplicationExitInfo? = null
+            while (found == null && SystemClock.elapsedRealtime() < deadline) {
+                found = manager.getHistoricalProcessExitReasons(targetContext.packageName, pid, 5).firstOrNull {
+                    it.pid == pid && it.reason == android.app.ApplicationExitInfo.REASON_CRASH
+                }
+                if (found == null) Thread.sleep(50)
+            }
+            requireNotNull(found) { "missing platform exit for " + pid }.timestamp
+        } else 0
+        val cfg = PebbleLog.Config.Builder().setLogcatEnabled(false).setExitHistoryEnabled(true).setEncryptionEnabled(true).build()
+        var first: ByteArray? = null
+        repeat(2) {
+            check(PebbleLog.init(targetContext, cfg) == PebbleLog.InitResult.ENGINE_NOT_READY)
+            val deadline = SystemClock.elapsedRealtime() + 12000
+            while ((PebbleLog.getInitializationResult() == PebbleLog.InitResult.ENGINE_NOT_READY ||
+                Diagnostics.getExitHistoryStatus() == ExitHistoryStatus.RUNNING) && SystemClock.elapsedRealtime() < deadline) Thread.sleep(10)
+            val status = Diagnostics.getExitHistoryStatus()
+            if (sdk < 30) check(status == ExitHistoryStatus.UNSUPPORTED)
+            else {
+                check(status == ExitHistoryStatus.COMPLETE) { status.toString() }
+                val matching = folder(targetContext.packageName).listFiles().orEmpty().filter { it.name.startsWith("d-" + exit + "-") }
+                val file = matching.single {
+                    val record = JournalProbe.read(it)
+                    record.getString("kind") == "PROCESS_EXIT" && record.getInt("pid") == pid &&
+                        record.getString("reasonName") == "JAVA_CRASH" && record.getString("process").endsWith(":plainCrash")
+                }
+                val bytes = file.readBytes()
+                check(bytes[4].toInt() == 1 && (first == null || first!!.contentEquals(bytes)))
+                first = bytes
+            }
+            check(Log.i("DiagHistory", "synthetic") == LogResult.ACCEPTED)
+            check(PebbleLog.close() == PebbleLog.OperationResult.COMPLETED)
+        }
+        if (sdk >= 30) {
+            val uri = Uri.parse("content://" + targetContext.packageName + ".diagnosticfixture")
+            check(targetContext.contentResolver.call(uri, "history-secondary", run, null)?.getString("state") == "SECONDARY_PROCESS")
+        }
+    }
+
     override fun onStart() {
         val result = Bundle()
         try {
             when (phase) {
                 "crash" -> crash()
                 "watchdog" -> watchdog()
+                "history" -> history()
                 else -> error("unknown phase")
             }
             result.putString("diagnostics", "PASS")

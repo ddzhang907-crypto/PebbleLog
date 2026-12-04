@@ -17,3 +17,9 @@
 `setWatchdogTimeoutMillis(0)` 关闭监测，也是默认值。启用时阈值接受 500–60000 ms，建议按设备和业务交互选择。后台 Watchdog 每次仅向主 Looper 投递一个待回执心跳。超时后保存主线程堆栈和 `SUSPECTED_ANR`，同一心跳恢复后生成共享 `episode` 标识的 `MAIN_RESPONSIVE`。记录经同一私有诊断日志和加密策略写入，关闭时移除待执行心跳。
 
 耗时使用设备 uptime。检测到调试器已连接或挂起等待时抑制该次事件。后台调度延迟、设备严重负载和宿主主动暂停都可能产生相似表现，系统确认的 ANR 需要平台退出记录等证据。
+
+## V03-03 进程退出历史
+
+`setExitHistoryEnabled(true)` 在 Android 11 及以上使用独立后台任务查询本包最多 16 条七天内的系统历史。主进程负责本包各进程的退出事件，次进程报告 `SECONDARY_PROCESS`。低版本报告 `UNSUPPORTED`，查询状态通过 `Diagnostics.getExitHistoryStatus()` 获取。按包 UID 核对每项，保存实际进程、PID、退出时间、系统原因码、状态、重要性和有界说明。
+
+退出事件按 UID、PID、时间、原因和进程名派生稳定标识，多次启动共用同一诊断原件。系统确认的 ANR 和 Native Crash 保留各自的 reason，Watchdog 事件独立。历史数量及保存时长受系统控制。[ApplicationExitInfo](https://developer.android.com/reference/android/app/ApplicationExitInfo)
