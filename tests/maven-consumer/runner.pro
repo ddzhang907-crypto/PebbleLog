@@ -1,0 +1,2 @@
+-keep class dev.pebblelog.external.Runner { public <init>(); }
+-keepclasseswithmembernames,includedescriptorclasses class * { native <methods>; }

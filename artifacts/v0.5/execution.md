@@ -2,6 +2,8 @@
 
 ## 产品收敛
 
+R4（L2）保留生产工具链，发布到本地验收 Maven 仓。两个 `compileSdk 35` 仓库外工具链（AGP 8.6.1、9.4.1）各自的 Java 和 Kotlin/Java/C++ R8 宿主均构建、安装并回读了 2 或 3 条。已核对许可、版本及三个 ABI 的符号 Build ID。核心 AAR 424,395 B，实验模块 25,980 B。本地证据 `convergence-R4`，正式许可、坐标待负责人决定。
+
 R3b（L2）存储打开期间沿用正式 FIFO 准入及原有队列配额。十次仓库外 Release 宿主进程冷启动，首条均真实受理。延迟打开的测试核对两条按序落盘、第三条满载和打开失败时零同步。双页 full 证据 `verify-20261205-004632-957-full`，冷启动及 Native 验证 `convergence-R3`。
 
 R3a（L2）将 JVM 普通门面与详细准入状态分开，保留 Native C ABI。Java 空消息编译、惰性过滤、真实 Logcat 与持久化及双页设备验收见 `verify-20261205-004323-592-device`。

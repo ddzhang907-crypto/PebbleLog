@@ -46,6 +46,8 @@ flowchart LR
 
 Smoke 仅依赖 JNI 和系统 C 接口，CMake 使用 `ANDROID_STL=none` 且关闭 C++ 异常与 RTTI。`c++_shared` 会把共享运行库及其 ABI 兼容责任带入宿主，r29 随附的 32 位 ARM 版本也未达到项目对齐要求。`c++_static` 会把所用运行库代码链接进每个使用它的共享库，多个库间传递 STL 对象、异常或内存所有权需要额外约束。本切片无需两者。V01-02 的独立测试工程通过真实 AAR 对比三种运行库及两种导入方式。正式 AAR 沿用无 STL，并通过 Prefab 包 `pebblelog-android` 的 `pebblelog` 模块交付 `<pebblelog/log.h>`。C、C++ 写入和 JVM 使用同一筛选、队列和 Writer，Native 来源在文件中记为 2。[混合宿主实测与裁决](../adr/0005-native-delivery.md)[构建基线与运行库约束](../adr/0002-android-build-baseline-and-page-size.md)
 
+本地 Maven 验收仓交付核心及可选系统 AAR、POM 和 Gradle 模块元数据。生产工程使用固定的 AGP 9.4.1 和 JDK 23，AAR 声明最低编译 SDK 35，Kotlin 公共元数据面向 1.9。三 ABI 的 JNI 和 Prefab 库均已剥离调试段，完整映像随同版本 `native-symbols` ZIP 交付。[独立宿主接入](../engineering/V01_INTEGRATION.md)
+
 ## V01-01 产品入口
 
 `PebbleLog.init` 使用 Application Context 校验调用环境，将默认配置交给 Native，同一进程重复或并发初始化可复用结果。正式构建首次返回 `ENGINE_NOT_READY`，后台打开私有存储后可用 `getInitializationResult()` 查询 `READY` 或 `STORAGE_FAILED`。加载或链接失败返回 `NATIVE_LOAD_FAILED`。初始化前高级入口返回 `NOT_READY`，存储模式初始化返回后，入队成功返回 `ACCEPTED`。[初始化](../../pebblelog-android/src/main/kotlin/dev/pebblelog/PebbleLog.kt) · [日志入口和状态码](../../pebblelog-android/src/main/kotlin/dev/pebblelog/Log.kt)
@@ -126,7 +128,7 @@ Writer 在整帧将超出段大小前轮转。新段头记录实际首条接收�
 
 `Log` 提供 VERBOSE 至 ASSERT 的静态方法、Throwable 重载、`println`、`isLoggable`、`getStackTraceString` 与具名惰性入口 `dLazy`。普通门面将已入队或实际镜像成功映射为正值，过滤为零，失败为负值。`LogAdmission` 暴露与 C 相同的逐次准入状态。默认最低级别对可调试宿主为 DEBUG，其他宿主为 INFO。不可变 Config 支持最多 64 个规则，每个规则名最多 128 个 UTF-8 字节。精确匹配优先，其次取最长前缀，最后取全局阈值；阈值 8 可关闭某一规则。JVM 在构造堆栈或调用 Supplier 前先筛选，Native 入队前再核对同一配置。队列条数、字节数和异步封帧周期可配置。已打开会话拒绝冲突配置。
 
-Logcat 镜像默认开启，可通过 `setLogcatEnabled(false)` 关闭。不开存储时会报告 `LOGCAT_ONLY` 或 `DISABLED`；存储或桥接故障时可走平台回退。正常入队后，平台输出失败只增加故障计数。镜像按 UTF-8 边界分块、显示内嵌 NUL，原始私有记录保持精确字节。Native 使用系统提供的 NDK `liblog`，AAR 无需携带额外共享库。Tag、正文和堆栈均须由宿主在调用前处理敏感内容。Java 向有多个引用类型重载的方法传 null 字面量时，可写 `(String) null` 明确参数类型。[门面与常量](../../pebblelog-android/src/main/kotlin/dev/pebblelog/Log.kt) · [原生输出策略](../../pebblelog-android/src/main/cpp/policy.cpp)
+Logcat 镜像默认开启，可通过 `setLogcatEnabled(false)` 关闭。不开存储时会报告 `LOGCAT_ONLY` 或 `DISABLED`；存储或桥接故障时可走平台回退。正常入队后，平台输出失败只增加故障计数。镜像按 UTF-8 边界分块、显示内嵌 NUL，原始私有记录保持精确字节。Native 使用系统提供的 NDK `liblog`，AAR 无需携带额外共享库。Tag、正文和堆栈均须由宿主在调用前处理敏感内容。Java 可直接传递 `Log.d(tag, null)`，该调用返回参数错误。[门面与常量](../../pebblelog-android/src/main/kotlin/dev/pebblelog/Log.kt) · [原生输出策略](../../pebblelog-android/src/main/cpp/policy.cpp)
 
 API 30+ 可显式安装进程级 Logger。平台接收原始条目，私有副本遵循级别和标签规则及队列限制。宿主须协调当前进程的槽位和其他 Logger。[接入与边界](../adr/0008-process-liblog.md)
 

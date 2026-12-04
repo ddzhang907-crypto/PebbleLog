@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.22.1)
+project(external_consumer LANGUAGES CXX)
+find_package(pebblelog-android REQUIRED CONFIG)
+add_library(external SHARED external.cpp)
+target_link_libraries(external PRIVATE pebblelog-android::pebblelog)
+target_link_options(external PRIVATE "-Wl,-z,max-page-size=16384")

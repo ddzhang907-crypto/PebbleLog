@@ -1,5 +1,7 @@
 package dev.pebblelog.internal
 
+import dev.pebblelog.PebbleLog
+
 import android.app.ActivityManager
 import android.content.Context
 import android.net.Uri
@@ -33,7 +35,7 @@ internal class DiagnosticJournal(private val app: Context, encrypted: Boolean) :
     }
 
     fun event(kind: String, time: Long = System.currentTimeMillis()): JSONObject = JSONObject()
-        .put("schema", 1).put("sdk", "0.3-dev").put("kind", kind).put("time", time)
+        .put("schema", 1).put("sdk", PebbleLog.getVersion()).put("kind", kind).put("time", time)
         .put("pid", Process.myPid()).put("process", process).put("sessionStart", started)
 
     fun contains(time: Long, id: String) = File(dir, eventName(time, id)).isFile

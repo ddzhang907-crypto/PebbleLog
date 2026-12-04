@@ -3,12 +3,16 @@ plugins {
 }
 
 apply from: rootProject.file('gradle/android-common.gradle')
+apply from: rootProject.file('gradle/local-maven.gradle')
+
+def symbolsDirectory = layout.buildDirectory.dir('generated/pebblelog-symbols/release')
 
 android {
     namespace = 'dev.pebblelog'
 
     defaultConfig {
         consumerProguardFiles 'consumer-rules.pro'
+        buildConfigField 'String', 'PEBBLELOG_VERSION', '"' + project.version + '"'
         externalNativeBuild {
             cmake {
                 arguments '-DANDROID_STL=none'
@@ -17,11 +21,13 @@ android {
     }
 
     buildFeatures.prefabPublishing = true
+    buildFeatures.buildConfig = true
     prefab {
         pebblelog { headers = 'src/main/cpp/include' }
     }
 
     buildTypes {
+        release.externalNativeBuild.cmake.arguments "-DPEBBLELOG_SYMBOL_DIR=${symbolsDirectory.get().asFile.absolutePath.replace(File.separator, '/')}"
         contract {
             initWith debug
             externalNativeBuild {
@@ -37,5 +43,19 @@ android {
             path = file('src/main/cpp/CMakeLists.txt')
             version = '3.22.1'
         }
+    }
+}
+
+tasks.register('releaseNativeSymbols', Zip) {
+    dependsOn 'externalNativeBuildRelease'
+    from symbolsDirectory
+    archiveClassifier = 'native-symbols'
+    destinationDirectory = layout.buildDirectory.dir('native-symbols')
+}
+tasks.configureEach {
+    def match = name =~ /^buildCMakeRelWithDebInfo\[(.+)\]$/
+    if (match.matches()) {
+        def abi = match.group(1)
+        outputs.dir(symbolsDirectory.map { it.dir(abi) })
     }
 }

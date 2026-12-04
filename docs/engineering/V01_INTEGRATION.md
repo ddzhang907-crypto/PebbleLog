@@ -2,7 +2,17 @@
 
 ## 初始化与写入
 
-同一 Gradle 工程可用 `implementation project(':pebblelog-android')`。集成独立 AAR 时，使用 Release 产物和 Kotlin 运行库；JNI/R8 保留规则随 AAR 提供。每个需要记录日志的应用进程分别初始化。
+同一工程使用 `implementation project(':pebblelog-android')`。仓库外宿主从本地 Maven 引入 Release，Gradle 会解析 Kotlin 标准库和 consumer R8 规则。先在 SDK 根目录运行：
+
+```powershell
+.\gradlew.bat :pebblelog-android:publishReleasePublicationToVerificationRepository :pebblelog-system:publishReleasePublicationToVerificationRepository
+```
+
+宿主在 `settings.gradle` 的 `dependencyResolutionManagement.repositories` 增加 `maven { url = uri("<SDK 根目录>/build/verification-maven") }`，并保留 `mavenCentral()`。应用添加 `implementation("local.pebblelog.verification:pebblelog-android:0.5.0-local")`。需要实验性系统模块的宿主可改引同版本 `pebblelog-system`，它会传递核心依赖。直接分发裸核心 AAR 时须另加 `org.jetbrains.kotlin:kotlin-stdlib:1.9.25`。
+
+当前独立宿主实测使用 `compileSdk 35`、R8 和两套工具链：Gradle 8.7 / AGP 8.6.1 / JDK 17（混合宿主 Kotlin 1.9.25），以及 Gradle 9.6 / AGP 9.4.1 / JDK 23。两套均构建并运行了 Java 宿主和 Kotlin/Java/C++ 混合宿主。可通过 `PebbleLog.getVersion()` 记录版本，按 GNU Build ID 匹配同坐标分类器 `native-symbols` 的 ZIP。三 ABI 的 JNI、Prefab 与该 ZIP 已逐一核对。LZ4 许可随 AAR 进入 APK 的 `assets/pebblelog/notices/LZ4.txt`。坐标仅用于本地验收。
+
+每个需要记录日志的应用进程分别初始化。
 
 ```java
 PebbleLog.Config config = new PebbleLog.Config.Builder()

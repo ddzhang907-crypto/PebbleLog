@@ -1,0 +1,26 @@
+apply plugin: 'maven-publish'
+
+// Repository-local acceptance coordinates.
+group = 'local.pebblelog.verification'
+version = providers.gradleProperty('pebblelogVersion').get()
+android.defaultConfig.aarMetadata.minCompileSdk = 35
+android.publishing.singleVariant('release')
+kotlin {
+    coreLibrariesVersion = '1.9.25'
+    compilerOptions {
+        languageVersion = rootProject.consumerKotlinVersion
+        apiVersion = rootProject.consumerKotlinVersion
+    }
+}
+publishing.repositories.maven {
+    name = 'verification'
+    url = rootProject.layout.buildDirectory.dir('verification-maven')
+}
+afterEvaluate {
+    publishing.publications.create('release', MavenPublication) {
+        from components.release
+        artifactId = project.name
+        if (project.tasks.findByName('releaseNativeSymbols') != null)
+            artifact(project.tasks.named('releaseNativeSymbols'))
+    }
+}

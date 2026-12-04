@@ -23,3 +23,15 @@ target_compile_definitions(pebblelog PRIVATE PEBBLELOG_ABI="${CMAKE_ANDROID_ARCH
 target_compile_options(pebblelog PRIVATE -fno-exceptions -fno-rtti)
 # Apply the project LOAD alignment to the 32-bit target too.
 target_link_options(pebblelog PRIVATE "-Wl,-z,max-page-size=16384")
+
+if(PEBBLELOG_SYMBOL_DIR)
+    get_filename_component(repo_root "${CMAKE_CURRENT_SOURCE_DIR}/../../../.." ABSOLUTE)
+    target_compile_options(pebblelog PRIVATE "-fdebug-prefix-map=${repo_root}=.")
+    set(symbol_dir "${PEBBLELOG_SYMBOL_DIR}/${ANDROID_ABI}")
+    add_custom_command(TARGET pebblelog POST_BUILD
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "${symbol_dir}"
+        COMMAND "${CMAKE_COMMAND}" -E copy "$<TARGET_FILE:pebblelog>" "${symbol_dir}/libpebblelog.so"
+        COMMAND "${CMAKE_STRIP}" --strip-unneeded "$<TARGET_FILE:pebblelog>"
+        BYPRODUCTS "${symbol_dir}/libpebblelog.so"
+        VERBATIM)
+endif()

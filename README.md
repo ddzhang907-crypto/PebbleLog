@@ -14,21 +14,18 @@ v0.1 已实现本地持久化与回捞。Java、Kotlin、C、C++ 使用同一进
 | v0.2 压缩与加密 | 按需启用日志批次压缩和 AES-GCM 加密 | [LZ4、Android Keystore、帧加密与导出](docs/engineering/V02_INTEGRATION.md)已完成五个模拟器版本与双页性能验收 |
 | v0.3 异常诊断 | 关联 Java Crash、主线程疑似卡死、系统退出与故障前的已验日志 | [采集与导出](docs/engineering/V03_DIAGNOSTICS.md)已完成模拟器验收 |
 | v0.4 进程级 liblog Hook | 在 Android API 30 及以上显式启用，采集当前进程经 liblog 输出的日志 | 已验证默认转发、自身去重、背压和其他 Logger 接管。[接入与冲突](docs/adr/0008-process-liblog.md) |
-| v0.5 系统日志扩展 | 在设备支持且获得相应授权时采集系统日志 | 已在专用 AOSP API 31 验证跨 UID 采集、范围限制与运行中撤权。[宿主接入与 OEM 验收边界](docs/engineering/V05_SYSTEM_LOGS.md) |
+| v0.5 实验性系统日志扩展 | 在设备支持且获得相应授权时采集系统日志 | 已在专用 AOSP API 31 验证跨 UID 采集、范围限制与运行中撤权。[宿主接入与 OEM 验收边界](docs/engineering/V05_SYSTEM_LOGS.md) |
 
 ## 最小接入
 
-Android 模块添加 `implementation project(':pebblelog-android')`。在需要写日志的进程初始化，待存储就绪后通过 Java 静态方法或同名 Kotlin API 写入。
+同仓模块添加 `implementation project(':pebblelog-android')`。仓库外宿主可使用 `compileSdk 35`，从本地 Maven 验收仓引入 `local.pebblelog.verification:pebblelog-android:0.5.0-local`。在需要记录日志的进程初始化一次。
 
 ```java
 PebbleLog.init(context, new PebbleLog.Config.Builder().setLogcatEnabled(false).build());
-// Later, when the application has work to record
-if (PebbleLog.getInitializationResult() == PebbleLog.InitResult.READY) {
-    Log.i("Sync", "completed");
-}
+int result = Log.i("Sync", "started");
 ```
 
-返回值 `0` 表示已入队；需要确认此前记录落盘时，在工作线程调用 `PebbleLog.flush(true, 5000)`。完整状态码、Native 接入、导出及隐私边界见[接入指南](docs/engineering/V01_INTEGRATION.md)。
+普通 `Log` 受理或成功镜像返回正值，过滤返回零，失败返回负值。需要精确准入状态时使用 `LogAdmission`，确认此前记录已同步时在工作线程调用 `PebbleLog.flush(true, 5000)`。本地 Maven 发布命令、Native 接入和导出示例见[接入指南](docs/engineering/V01_INTEGRATION.md)。
 
 ## 当前核心架构
 

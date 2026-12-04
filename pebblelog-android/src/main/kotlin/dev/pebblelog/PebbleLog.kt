@@ -9,6 +9,8 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 object PebbleLog {
+    @JvmStatic fun getVersion(): String = BuildConfig.PEBBLELOG_VERSION
+
     enum class InitResult { READY, ENGINE_NOT_READY, NATIVE_LOAD_FAILED, INVALID_ARGUMENT, STORAGE_FAILED, CLOSING, CLOSED, CONFIG_CONFLICT, LOGCAT_ONLY, DISABLED, ENCRYPTION_UNAVAILABLE }
 
     enum class OperationResult { COMPLETED, SCHEDULED, BUSY, TIMEOUT, CLOSED, FAILED }
