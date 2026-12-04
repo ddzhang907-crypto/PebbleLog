@@ -1,6 +1,6 @@
 # PebbleLog Implementation Plan
 
-> v0.5 持续交付在 `delivery/v0.5` 上逐片实施。负责人已为本次任务授权范围内的 L2 决策、切片提交与推送，逐项验证和差异审查照常执行。范围、下一项工作和待复核决定见[执行台账](../../artifacts/v0.5/execution.md)。
+> v0.5 功能切片已在 `delivery/v0.5` 交付至 `bbf203b`。产品收敛在 `delivery/v0.5-convergence` 逐项验证和提交，负责人已批准收敛完成后将两个分支的工作合入 `main`。正式发布单独验收。[执行台账](../../artifacts/v0.5/execution.md)
 
 > H0 已完成，初始化提交为 `7c5a1dc`。[验收记录](../engineering/H0_ACCEPTANCE.md)\
 > This plan is intentionally incremental. Do not implement all phases in one task.

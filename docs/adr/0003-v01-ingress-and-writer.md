@@ -6,24 +6,24 @@
 
 ## 日志写入返回值
 
-Java、Kotlin、JNI 与公共 C 入口使用同一套显式 `int` 值。`ACCEPTED` 只代表记录已经进入本进程的队列。Writer 此后遇到的编码、写入或同步失败，通过统计、状态查询和 Flush 结果报告。返回字节数会混淆接收与持久化，也无法表达过滤或降级。[PRD 第 4.1–4.5 节](../product/PRD_Architecture_Baseline_v1.0.md)
+`LogAdmission`、JNI 与公共 C 入口使用下表的 `int` 准入状态码。`ACCEPTED` 代表记录已进入本进程队列。Writer 随后遇到的编码、写入或同步失败，通过统计、状态查询和 Flush 结果报告。[PRD 第 4.1–4.5 节](../product/PRD_Architecture_Baseline_v1.0.md)
 
-产品收敛 R3 将以下完整状态保留在 `LogAdmission` 与 C ABI。普通 `Log` 遵循 Android 调用习惯，成功为正、过滤为零、失败为负。惰性 Debug 使用 `dLazy`，Java/Kotlin 的空字符串参数重载可以直接解析。
+普通 `Log` 在真实入队或 Logcat 输出成功时返回正数，过滤为零，失败为负。惰性 Debug 使用 `dLazy`，Java 和 Kotlin 均可直接调用 `Log.d(tag, null)` 并获得参数错误。
 
 | 值 | 接收状态码 | 调用返回时的含义 |
 |---:|---|---|
 | 0 | `ACCEPTED` | 记录已取得接收序号并成功入队。启用 Logcat 镜像时仍返回此值。 |
 | 1 | `FILTERED` | 级别或 Tag 规则已过滤该记录，未入队。 |
 | 2 | `LOGCAT_ONLY` | 仅 Logcat 路径把记录交给了平台，未入队。 |
-| -1 | `NOT_READY` | 尚未初始化或仍在初始化，记录未入队，也未降级输出。 |
+| -1 | `NOT_READY` | 尚无可接受该记录的队列，也未成功降级输出。 |
 | -2 | `QUEUE_FULL` | 新记录超过适用的条数或字节准入限额，未入队。 |
 | -3 | `INVALID_ARGUMENT` | 优先级或输入参数不合法，未入队。 |
 | -4 | `CLOSED` | 引擎关闭中或已关闭，拒绝新记录。 |
 | -5 | `UNAVAILABLE` | 引擎或输出路径不可用，且没有成功的降级输出。具体原因可查。 |
 
-调用方用 `result == ACCEPTED` 判断入队。JVM 常量和 C 公共头文件使用表中整数，JNI 原值透传。已分配的编号和语义保持稳定，新增状态使用新值。截断成功入队仍返回 `ACCEPTED`，截断事实写入记录标志和统计。初始化、Flush 和导出的操作结果与这组写入状态码分开。
+高级接口调用方用 `result == ACCEPTED` 判断入队。JVM 常量和 C 公共头文件使用表中整数，JNI 原值透传。已分配的编号和语义保持稳定，新增状态使用新值。截断成功入队仍返回 `ACCEPTED`，截断事实写入记录标志和统计。初始化、Flush 和导出的操作结果与这组写入状态码分开。
 
-V01-01 将 JVM 接收常量放在 `dev.pebblelog.LogResult`。`Log.d` 优先校验输入，Tag 或消息为 null、Tag 长度为零均返回 `INVALID_ARGUMENT`。有效 Tag 可携带零长度消息。`PebbleLog.init(Context, Config)` 返回独立枚举 `PebbleLog.InitResult`，区分参数无效、Native 加载或链接失败、引擎未就绪和就绪。只有 Writer 和存储均可用才能报告 `READY`。
+JVM 准入常量位于 `dev.pebblelog.LogResult`。`LogAdmission.d` 优先校验输入，Tag 或消息为 null、Tag 长度为零均返回 `INVALID_ARGUMENT`。有效 Tag 可携带零长度消息。`PebbleLog.init(Context, Config)` 返回独立枚举 `PebbleLog.InitResult`，区分参数无效、Native 加载或链接失败、引擎未就绪和就绪。只有 Writer 和存储均可用才能报告 `READY`。
 
 ## 单 FIFO 的准入与隐私边界
 

@@ -22,7 +22,7 @@
 
 ## 产品 C ABI v1
 
-宿主启用 Prefab 后调用 `find_package(pebblelog-android REQUIRED CONFIG)`，链接 `pebblelog-android::pebblelog`，包含 `<pebblelog/log.h>`。也可从同一 AAR 取公开头文件与当前 ABI 的 `jni/<abi>/libpebblelog.so`。`pb_log_abi_version()` 返回 1。字符串入口接收 UTF-8，`pb_log_write_bytes` 支持内嵌 NUL；入队后宿主可立即复用缓冲区。`PB_LOGI` 等宏默认只记录 Tag 和正文，定义 `PEBBLELOG_INCLUDE_LOCATION` 时附加源文件基名和行号。整数接收码与 JVM 一致。
+宿主启用 Prefab 后调用 `find_package(pebblelog-android REQUIRED CONFIG)`，链接 `pebblelog-android::pebblelog`，包含 `<pebblelog/log.h>`。也可从同一 AAR 取公开头文件与当前 ABI 的 `jni/<abi>/libpebblelog.so`。`pb_log_abi_version()` 返回 1。字符串入口接收 UTF-8，`pb_log_write_bytes` 支持内嵌 NUL；入队后宿主可立即复用缓冲区。`PB_LOGI` 等宏默认只记录 Tag 和正文，定义 `PEBBLELOG_INCLUDE_LOCATION` 时附加源文件基名和行号。整数接收码与 JVM 高级门面 `LogAdmission` 一致。
 
 `tests/native-delivery/verify.ps1 -Product -Serial <模拟器序列号>` 从正式 Release AAR 构建独立 R8 宿主，分别验证两种导入方式、Java/Kotlin/C/C++ 共写回读、三 ABI 符号表和打包对齐。
 

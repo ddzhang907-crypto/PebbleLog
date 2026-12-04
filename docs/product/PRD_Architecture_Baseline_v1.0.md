@@ -285,7 +285,7 @@ ASSERT  = 7;
 -   `Throwable` 的堆栈信息必须被记录。
 -   空 Tag、空 Message、超长
     Message、中文、Emoji、换行符必须有明确处理策略。
--   写入方法返回稳定的 `int` 接收状态码。Java、Kotlin 与 C 共用相同数值，`ACCEPTED` 仅表示已成功入队。后续写入和同步结果通过状态与 Flush 查询。[状态码表](../adr/0003-v01-ingress-and-writer.md)
+-   Java 和 Kotlin 的普通 `Log` 在真实入队或 Logcat 输出成功时返回正数，过滤返回 0，失败返回负数。需要区分两条路径时使用 `LogAdmission`，其状态码与 C ABI 一致。`ACCEPTED` 表示入队，持久化范围由同步 Flush 确认。[状态码表](../adr/0003-v01-ingress-and-writer.md)
 -   `isLoggable()` 必须根据全局级别和 Tag 规则返回。
 -   Tag 过滤规则应支持精确匹配和前缀匹配；复杂正则不作为首版必需能力。
 
@@ -298,7 +298,7 @@ public interface LogMessageSupplier {
     String get();
 }
 
-Log.d("Player", () -> buildExpensiveMessage());
+Log.dLazy("Player", () -> buildExpensiveMessage());
 ```
 
 不要依赖 API 24 才提供的 Java 标准 `Supplier`，除非构建配置和 desugaring
@@ -331,7 +331,7 @@ PebbleLog.init(
 -   Native 库加载失败时，不得让宿主应用崩溃；进入 `LOGCAT_ONLY` 或
     `DISABLED` 降级状态，并可查询错误原因。
 -   每个进程独立初始化、独立文件目录。
--   初始化期间不应执行长时间磁盘扫描；历史文件清理可以在后台线程执行。
+-   初始化在后台打开存储。返回 `ENGINE_NOT_READY` 后首条日志可立即进入有界队列，队满或不可用须报告失败。磁盘扫描和历史清理在后台运行。
 
 ### 配置项
 
@@ -701,7 +701,7 @@ Frame 至少包含：
 -   当前正在写入的文件不得被清理。
 -   磁盘空间不足时停止或降级写入，并暴露错误状态。
 -   不得通过删除宿主 App 其他文件腾出空间。
--   v0.1 各进程独立目录、独立 Writer，优先使用每进程配额。清理须保护待同步的轮转段。[轮转和导出边界](../adr/0004-v01-storage-and-recovery.md)
+-   各进程独立目录和 Writer，共享 128 MiB 总预算。默认每进程日志 64 MiB、单段 8 MiB、诊断 16 MiB、导出缓存 32 MiB、损坏隔离 8 MiB。清理保护在用、待同步和本次导出选中的段。无法安全回收时停止新增持久化并报告空间状态。[轮转和导出边界](../adr/0004-v01-storage-and-recovery.md)
 
 ## 4.9 日志导出与解码（P0）
 
@@ -709,20 +709,15 @@ Frame 至少包含：
 
 ### SDK 内导出
 
-建议 API：
+使用异步回调获取导出结果。Java 可用时间范围构造 `ExportConfig`，默认输出 JSONL。
 
-``` java
-PebbleLog.exportLogs(
-    new ExportConfig.Builder()
-        .setFromTime(startTime)
-        .setToTime(endTime)
-        .setOutputFormat(ExportFormat.JSONL)
-        .build(),
-    callback
-);
+```java
+boolean started = PebbleLog.exportLogs(context, new ExportConfig(startTime, endTime), callback);
 ```
 
-实际 API 可由 Agent 根据异步任务模型细化，但必须支持：
+客户现场可用 `SupportBundle` 直接写入宿主提供的输出流。Sample 演示系统文件选择器、分享和按需加入诊断。可选加密包由开发方公钥保护，桌面使用私钥解密。磁盘段格式沿用原版本。[加密取件](../engineering/V02_INTEGRATION.md)
+
+导出须满足以下要求。
 
 -   全量导出。
 -   按时间范围导出。
@@ -1360,9 +1355,9 @@ P0 完成时必须满足：
 -   Hook 开关和统计。
 -   不同 Android 版本测试。
 
-## v0.5.0：系统日志扩展（P2）
+## v0.5.0 实验性系统日志扩展（P2）
 
-仅在有明确设备和授权场景时实现：
+系统日志保留为独立可选模块。只有设备平台授权并验证协作来源后，才允许采集限定事件。核心与扩展 AAR 均不声明 `READ_LOGS`。
 
 -   系统日志能力检测。
 -   READ_LOGS/用户授权状态处理。
@@ -1404,7 +1399,7 @@ groupId。
 
 -   AAR 内包含对应 ABI 的 `.so`。
 -   明确 `abiFilters`。
--   STL 与 Prefab 交付方式保留 Proposed。V01-02 先让候选 AAR 与宿主已有的独立 C++ 库共存，分别验证运行库与 Prefab/显式头文件集成，再确定交付方案。[Native 交付评估](../architecture/v0.1-design.md#native-delivery)
+-   Native 库使用 `ANDROID_STL=none`，通过 Prefab 或显式 C 头文件接入。对外提供按 Build ID 匹配的符号包，第三方宿主优先支持 `compileSdk 35`。当前使用本地 Maven 验收坐标。[Native 交付决策](../adr/0005-native-delivery.md)
 -   发布前检查 AAR 内容、ABI、符号和依赖树。
 -   不要求普通 Java 用户手动复制 `.so`。
 -   如果发布 Prefab 包，提供可工作的 CMake 示例。

@@ -1,6 +1,6 @@
-# v0.5 授权系统日志接入
+# v0.5 实验性授权系统日志接入
 
-核心 SDK 可以单独使用。需要采集协作来源的设备宿主可添加 `implementation project(':pebblelog-system')`，该模块依赖核心。手工集成 AAR 时须同时提供两份。两份产品清单均不声明 `READ_LOGS`。
+需要采集协作来源的设备宿主可按接入指南引入本地 Maven 的 `pebblelog-system`，它会传递核心依赖。同工程可使用 `implementation project(':pebblelog-system')`。两份 AAR 清单均不声明 `READ_LOGS`。[本地 Maven 接入](V01_INTEGRATION.md)
 
 ## 设备和来源
 
