@@ -177,4 +177,4 @@ H2 的工程 Smoke 验证库加载。V01-05 起，`full` 同时执行 mmap 跨�
 
 ### v0.5 分层验证
 
-`./scripts/verify.ps1 -Level full -Serial <serial>` 构建核心、Sample 和可选模块，按已有源集运行 JVM 用例，并检查两份 Release AAR 的清单。授权用例独立执行，避免为普通 Sample 添加设备日志权限。专用测试 AVD 中的两个合成应用按不同 UID 实际读写，普通模拟器仅执行拒绝路径。[复验命令与覆盖表](../engineering/V05_SYSTEM_LOGS.md)
+`./scripts/verify.ps1 -Level full -Serial <serial>` 构建核心、Sample、实验系统模块、加密取件模块和桌面工具，按已有源集运行 JVM 用例，并检查三份 Release AAR 的清单。授权用例独立执行，避免为普通 Sample 添加设备日志权限。专用测试 AVD 中的两个合成应用按不同 UID 实际读写，普通模拟器仅执行拒绝路径。[复验命令与覆盖表](../engineering/V05_SYSTEM_LOGS.md)

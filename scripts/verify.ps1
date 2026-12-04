@@ -62,7 +62,7 @@ function Instrument([string]$Target, [string]$Variant, [string]$DeviceDir) {
 try {
     Step 'Android build' {
         if (-not $env:ANDROID_HOME -or -not $env:JAVA_HOME) { throw 'BLOCKED Set ANDROID_HOME and JAVA_HOME' }
-        GradleTasks @(':pebblelog-android:assembleDebug',':pebblelog-sample:assembleDebug',':pebblelog-system:assembleDebug') 'debug' @()
+        GradleTasks @(':pebblelog-android:assembleDebug',':pebblelog-sample:assembleDebug',':pebblelog-system:assembleDebug',':pebblelog-support:assembleDebug') 'debug' @()
     }
     $unitTasks = @(foreach ($module in Get-ChildItem -Directory -Path "$root/pebblelog-*") {
         $source = Join-Path $module.FullName 'src/test'
@@ -93,7 +93,7 @@ try {
         }
         Step 'Instrumentation build' { GradleTasks @(':pebblelog-sample:assembleDebugAndroidTest') 'instrument' @() }
         if ($Level -eq 'full') {
-            Step 'Release build' { GradleTasks @(':pebblelog-android:assembleRelease',':pebblelog-sample:assembleRelease',':pebblelog-system:assembleRelease') 'release' @() }
+            Step 'Release build' { GradleTasks @(':pebblelog-android:assembleRelease',':pebblelog-sample:assembleRelease',':pebblelog-system:assembleRelease',':pebblelog-support:assembleRelease',':support-cli:installDist') 'release' @() }
             Step 'Contract build' {
                 GradleTasks @(':pebblelog-sample:assembleContract',':pebblelog-sample:assembleContractAndroidTest') 'contract' @('-PpebblelogContractTests')
             }
@@ -117,7 +117,7 @@ try {
                 } finally { $aar.Dispose() }
             }
             Step 'Release AAR permission manifests' {
-                foreach ($module in @('pebblelog-android','pebblelog-system')) {
+                foreach ($module in @('pebblelog-android','pebblelog-system','pebblelog-support')) {
                     $archive = [IO.Compression.ZipFile]::OpenRead("$root/$module/build/outputs/aar/$module-release.aar")
                     try {
                         $reader = [IO.StreamReader]::new($archive.GetEntry('AndroidManifest.xml').Open())
