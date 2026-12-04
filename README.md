@@ -4,13 +4,13 @@ PebbleLog（石记）是面向 Android 的轻量级本地日志与异常诊断 S
 
 ## 项目状态与开发路线
 
-项目处于早期开发阶段。仓库已建立 Kotlin Android Library 和 Sample，用于验证 Java/Kotlin 调用、JNI 注册及 C++17 库加载。正式日志 API 尚在规划中。工具版本和新机配置见[开发环境](docs/engineering/DEVELOPMENT_ENVIRONMENT.md)。
+项目处于早期开发阶段。Java 和 Kotlin 已能通过 `PebbleLog.init`、`Log.d` 调用 C++17 桥接。当前普通构建对有效写入报告引擎尚不可用，日志持久化待实现。工具版本和新机配置见[开发环境](docs/engineering/DEVELOPMENT_ENVIRONMENT.md)。
 
 | 阶段 | 范围 | 状态 |
 |---|---|---|
 | H0 工程基础 | Codex 协作规则、Ruler 配置、四个工作流 Skill 和验收报告 | 已提交 |
 | H2 Android 工程骨架 | Gradle Wrapper、Library AAR、Sample APK 和 Native Smoke | 设备覆盖见[当前架构](docs/architecture/current.md) |
-| v0.1 核心日志引擎 | Java/Kotlin 共用的 Log API、JNI 桥接、C/C++ 日志入口、mmap 存储与恢复、基础导出 | 规划中 |
+| v0.1 核心日志引擎 | Java/Kotlin 共用的 Log API、JNI 桥接、C/C++ 日志入口、mmap 存储与恢复、基础导出 | 开发中，已接通首个 JVM/JNI 入口 |
 | v0.2 压缩与加密 | 按需启用日志批次压缩和 AES-GCM 加密 | 规划中 |
 | v0.3 异常诊断 | 将 Java Crash、主线程疑似卡死及系统可提供的 ANR / Native Crash 记录与故障前的日志关联 | 规划中 |
 | v0.4 进程级 liblog Hook | 在 Android API 30 及以上显式启用，采集当前进程经 liblog 输出的日志 | 规划中 |

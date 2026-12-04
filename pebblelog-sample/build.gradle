@@ -6,6 +6,8 @@ apply from: rootProject.file('gradle/android-common.gradle')
 
 android {
     namespace = 'dev.pebblelog.sample'
+    // The default instrumentation target remains the ordinary debug Sample.
+    testBuildType = providers.gradleProperty('pebblelogContractTests').isPresent() ? 'contract' : 'debug'
     defaultConfig {
         applicationId = 'dev.pebblelog.sample'
         targetSdk = 37
@@ -15,6 +17,9 @@ android {
     }
 
     buildTypes {
+        contract {
+            initWith debug
+        }
         release {
             minifyEnabled = true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')

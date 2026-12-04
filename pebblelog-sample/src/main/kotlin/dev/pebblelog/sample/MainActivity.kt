@@ -7,11 +7,21 @@ import android.system.Os
 import android.system.OsConstants
 import android.util.Log
 import android.widget.TextView
+import dev.pebblelog.Log as ProductLog
+import dev.pebblelog.PebbleLog
 import dev.pebblelog.internal.NativeSmoke
 
 class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val before = ProductLog.d("Sample", "before init")
+        val init = PebbleLog.init(this, PebbleLog.Config.Builder().build())
+        val kotlinWrite = ProductLog.d("Sample", "Kotlin")
+        val javaInit = JavaInteropProbe.initialize(this)
+        val javaWrite = JavaInteropProbe.write("Sample", "Java")
+        val invalid = JavaInteropProbe.write(null, "invalid tag")
+        val ingress = "pre=$before init=$init javaInit=$javaInit kotlin=$kotlinWrite java=$javaWrite invalid=$invalid"
+        Log.i("PebbleLogIngress", ingress)
         val result = try {
             val build = NativeSmoke.buildInfo()
             val pageSize = NativeSmoke.pageSize()
@@ -26,6 +36,6 @@ class MainActivity : Activity() {
             "FAIL ${error.javaClass.simpleName}: ${error.message}"
         }
         Log.i("PebbleLogSmoke", result)
-        setContentView(TextView(this).apply { text = result })
+        setContentView(TextView(this).apply { text = "$result\n$ingress" })
     }
 }

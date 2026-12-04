@@ -21,6 +21,8 @@ Java、Kotlin、JNI 与公共 C 入口使用同一套显式 `int` 值。`ACCEPTE
 
 调用方用 `result == ACCEPTED` 判断入队。JVM 常量和 C 公共头文件使用表中整数，JNI 原值透传。已分配的编号和语义保持稳定，新增状态使用新值。截断成功入队仍返回 `ACCEPTED`，截断事实写入记录标志和统计。初始化、Flush 和导出的操作结果与这组写入状态码分开。
 
+V01-01 将 JVM 接收常量放在 `dev.pebblelog.LogResult`。`Log.d` 优先校验输入，Tag 或消息为 null、Tag 长度为零均返回 `INVALID_ARGUMENT`。有效 Tag 可携带零长度消息。`PebbleLog.init(Context, Config)` 返回独立枚举 `PebbleLog.InitResult`，区分参数无效、Native 加载或链接失败、引擎未就绪和就绪。只有 Writer 和存储均可用才能报告 `READY`。
+
 ## 单 FIFO 的准入与隐私边界
 
 每进程一条有界 MPSC FIFO，接收序号在成功入队的临界区内递增。设总记录数和总字节数为 `R`、`B`，为 WARN、ERROR、ASSERT 共享预留 `r` 条、`b` 字节。VERBOSE、DEBUG、INFO 入队后的总占用必须同时满足 `count <= R-r` 和 `bytes <= B-b`。WARN 及以上可用到 `R` 和 `B`，任一适用上限超出就返回 `QUEUE_FULL` 并按级别计数。预留值由压测校准。所有已接收的级别保持同一入队顺序，无抢占、驱逐或优先级重排。积压时预留容量可能闲置，Writer 按序消费，业务线程不等待磁盘。

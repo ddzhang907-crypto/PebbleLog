@@ -1,26 +1,36 @@
 # PebbleLog 当前架构
 
-当前工程包含 Android Library 与 Sample。可执行的 Native 链路只提供构建信息、运行时系统页大小和整数运算，用于验证工具链。正式日志 API、队列、mmap 存储、诊断与导出仍在[产品规划](../product/PRD_Architecture_Baseline_v1.0.md)中。
+Java 和 Kotlin 宿主现在可以调用 `PebbleLog.init` 和 `Log.d` 进入 C++17。普通构建能报告桥接和接收状态。产品队列、Writer、mmap 存储与导出仍在[实施计划](../implementation/plan.md)中。
 
 ## 模块与构建产物
 
 | 模块 | 职责 | 入口 |
 |---|---|---|
 | `pebblelog-android` | AGP 编译 Kotlin，调用 CMake/NDK 生成各个 ABI 的 `libpebblelog.so`，把 JVM 类、Native 库及 JNI consumer rules 一起交付到 AAR | [Library 配置](../../pebblelog-android/build.gradle) · [CMake 目标](../../pebblelog-android/src/main/cpp/CMakeLists.txt) |
-| `pebblelog-sample` | Kotlin Activity 和 Java 调用方依赖本地 Library，将结果显示在屏幕上并写到 `PebbleLogSmoke` Logcat 标签。Release 启用 R8，使用本机调试签名供设备验收 | [Sample 配置](../../pebblelog-sample/build.gradle) · [Activity](../../pebblelog-sample/src/main/kotlin/dev/pebblelog/sample/MainActivity.kt) |
+| `pebblelog-sample` | Kotlin Activity 和 Java 调用方分别验证产品入口与工程 Smoke，以 `PebbleLogIngress` 和 `PebbleLogSmoke` 输出合成测试结果。Release 启用 R8，使用本机调试签名供设备验收 | [Sample 配置](../../pebblelog-sample/build.gradle) · [Activity](../../pebblelog-sample/src/main/kotlin/dev/pebblelog/sample/MainActivity.kt) |
 
 ```mermaid
 flowchart LR
-    Activity["Sample · Kotlin Activity"] --> Smoke["Library · NativeSmoke 静态方法"]
-    Activity --> Java["Sample · JavaInteropProbe"]
-    Java --> Smoke
-    Smoke -->|"loadLibrary / JNI"| Native["libpebblelog.so · C++17"]
-    Native -->|"sysconf"| Kernel["系统页大小"]
+    Host["Sample · Kotlin 和 Java"] --> API["PebbleLog.init / Log.d"]
+    API -->|"NativeBridge / JNI"| Native["libpebblelog.so"]
+    Native -->|"普通构建的有效写入"| Unavailable["UNAVAILABLE"]
+    Native -->|"contract 构建的有效写入"| Encode["标准 UTF-8"]
+    Encode --> Capture["有界测试队列"]
+    Host --> Smoke["NativeSmoke"]
+    Smoke -->|"同一共享库"| Probe["ABI、系统页大小、整数运算"]
 ```
 
-首次访问 `NativeSmoke` 时，Kotlin 加载 `pebblelog`。`JNI_OnLoad` 通过固定类名找到桥接类，并用 `RegisterNatives` 注册三个静态方法。`buildInfo()` 返回编译时 ABI，`pageSize()` 读取 `sysconf(_SC_PAGESIZE)`，`subtract(int, int)` 在 64 位有符号范围内返回差值。Java 和 Kotlin 访问相同的 JVM 入口。JNI consumer rules 随 Library 分发。[Kotlin 声明](../../pebblelog-android/src/main/kotlin/dev/pebblelog/internal/NativeSmoke.kt) · [C++ 注册表](../../pebblelog-android/src/main/cpp/native_smoke.cpp) · [Consumer rules](../../pebblelog-android/consumer-rules.pro)
+同一个 `JNI_OnLoad` 注册产品的两个静态方法和 `NativeSmoke` 的三个静态方法。Smoke 可以独立加载共享库，读取编译时 ABI 和 `sysconf(_SC_PAGESIZE)`，并做 64 位整数减法。两个桥接类的 R8 保留规则均随 AAR 分发。[产品注册表](../../pebblelog-android/src/main/cpp/native_bridge.cpp) · [Smoke 实现](../../pebblelog-android/src/main/cpp/native_smoke.cpp) · [Consumer rules](../../pebblelog-android/consumer-rules.pro)
 
 Smoke 仅依赖 JNI 和系统 C 接口，CMake 使用 `ANDROID_STL=none` 且关闭 C++ 异常与 RTTI。`c++_shared` 会把共享运行库及其 ABI 兼容责任带入宿主，r29 随附的 32 位 ARM 版本也未达到项目对齐要求。`c++_static` 会把所用运行库代码链接进每个使用它的共享库，多个库间传递 STL 对象、异常或内存所有权需要额外约束。本切片无需两者。引擎未来开始使用 STL 时再按实际宿主依赖和体积复核。[构建基线与运行库约束](../adr/0002-android-build-baseline-and-page-size.md)
+
+## V01-01 产品入口
+
+`PebbleLog.init` 使用 Application Context 校验调用环境，将默认配置交给 Native，同一进程重复或并发初始化可复用结果。当前初始化返回 `ENGINE_NOT_READY`。加载或链接失败返回 `NATIVE_LOAD_FAILED`。普通构建中，有效的 `Log.d` 在初始化前返回 `NOT_READY`，桥接配置完成后返回 `UNAVAILABLE`。[初始化](../../pebblelog-android/src/main/kotlin/dev/pebblelog/PebbleLog.kt) · [日志入口和状态码](../../pebblelog-android/src/main/kotlin/dev/pebblelog/Log.kt)
+
+只有 `contract` 构建把同一写入路径连接到内存测试队列。JNI 按长度转换 Tag 和正文，保留内嵌 NUL，用 U+FFFD 替换孤立代理项并标记，正文超过 256 KiB 时按完整字符截断。队列在同一把锁内接管字节并分配序号，设备测试按序取出记录核对。Sample 默认测试普通 Debug，使用 `-PpebblelogContractTests` 选择契约测试。两种变体均可用 Wrapper 的 `tasks --all` 查询。[转换实现](../../pebblelog-android/src/main/cpp/utf8.cpp) · [契约测试](../../pebblelog-sample/src/androidTestContract/kotlin/dev/pebblelog/sample/IngressContractTest.kt)
+
+在实测页大小为 4096 的 API 34 真机上，普通 Debug 通过 3 项设备测试，`contract` 通过 9 项，冷进程并发初始化另作独立复验。R8 Release 的 Java 与 Kotlin 调用均得到 `UNAVAILABLE`。缺少共享库、混用旧注册表和缺少写入方法分别触发了可识别的链接失败。三个 ABI 的产物通过 ELF 与 APK ZIP 对齐检查。16 KB 设备运行仍为 BLOCKED。证据编号为 `V01-01-20261204-172546`。
 
 ## H2-02 实测覆盖
 

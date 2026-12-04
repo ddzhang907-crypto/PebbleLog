@@ -4,3 +4,8 @@
     public static native long pageSize();
     public static native long subtract(int, int);
 }
+
+-keep,allowoptimization class dev.pebblelog.internal.NativeBridge {
+    public static native int nativeInit(byte[]);
+    public static native int nativeWrite(int, java.lang.String, java.lang.String, int);
+}

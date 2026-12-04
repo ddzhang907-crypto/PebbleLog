@@ -1,6 +1,7 @@
-#include <jni.h>
+#include "ingress.h"
 #include <unistd.h>
 
+namespace pebblelog {
 namespace {
 
 jstring buildInfo(JNIEnv* env, jclass) {
@@ -23,17 +24,8 @@ const JNINativeMethod methods[] = {
 
 }  // namespace
 
-extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void*) {
-    JNIEnv* env = nullptr;
-    if (vm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6) != JNI_OK) {
-        return JNI_ERR;
-    }
-    jclass smoke = env->FindClass("dev/pebblelog/internal/NativeSmoke");
-    if (smoke == nullptr) {
-        return JNI_ERR;
-    }
-    const jint count = static_cast<jint>(sizeof(methods) / sizeof(methods[0]));
-    const jint result = env->RegisterNatives(smoke, methods, count);
-    env->DeleteLocalRef(smoke);
-    return result == JNI_OK ? JNI_VERSION_1_6 : JNI_ERR;
+bool registerSmoke(JNIEnv* env) {
+    return registerMethods(env, "dev/pebblelog/internal/NativeSmoke", methods);
 }
+
+}  // namespace pebblelog
