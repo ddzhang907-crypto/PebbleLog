@@ -19,6 +19,10 @@ android {
         targetSdk 35
     }
     sourceSets.main.java.srcDir(mixed ? 'src/mixed/java' : 'src/javaOnly')
+    if (providers.gradleProperty('measureField').isPresent()) {
+        sourceSets.main.java.srcDir 'src/measure/java'
+        sourceSets.main.manifest.srcFile 'src/measure/AndroidManifest.xml'
+    }
     if (support) {
         sourceSets.main.java.srcDir 'src/support/java'
         sourceSets.main.manifest.srcFile 'src/support/AndroidManifest.xml'

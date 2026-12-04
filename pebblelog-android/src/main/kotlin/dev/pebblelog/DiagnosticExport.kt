@@ -95,6 +95,7 @@ internal object DiagnosticExporter {
         var emitted = 0
         var omitted = 0
         var incomplete = false
+        var previous: ContextRows? = null
         for (file in files) {
             val event = try { DiagnosticJournal.read(file) }
             catch (e: FrameKeyException) {
@@ -108,7 +109,14 @@ internal object DiagnosticExporter {
                 (cfg.pid != null && cfg.pid != event.getInt("pid"))) continue
             if (emitted >= cfg.maxEvents) { omitted++; continue }
             if (!cfg.includeTraceData) event.remove("dataBase64")
-            if (cfg.maxContextRecords > 0 && correlate(app, cfg, event)) incomplete = true
+            if (cfg.maxContextRecords > 0) {
+                val window = Window(event.getString("process"), event.getInt("pid"), event.optLong("sessionStart",0), event.getLong("time"))
+                val context = previous?.takeIf { it.window == window } ?: correlate(app, cfg, window)
+                previous = context
+                event.put("context", context.rows).put("contextFrom", context.from)
+                    .put("contextOmitted", context.omitted).put("contextGaps", context.gaps)
+                if (context.gaps.length() > 0 || context.omitted > 0) incomplete = true
+            }
             emit(event.toString())
             emitted++
         }
@@ -116,16 +124,17 @@ internal object DiagnosticExporter {
         return DiagnosticExportResult(status, null, emitted, omitted, issues.toList())
     }
 
-    private fun correlate(app: Context, cfg: DiagnosticExportConfig, event: JSONObject): Boolean {
-        val time = event.getLong("time")
-        val from = maxOf(time - cfg.precedingMillis, event.optLong("sessionStart", 0))
-        val pid = event.getInt("pid")
+    private data class Window(val process: String, val pid: Int, val sessionStart: Long, val time: Long)
+    private class ContextRows(val window: Window, val from: Long, val rows: JSONArray, val omitted: Long, val gaps: JSONArray)
+
+    private fun correlate(app: Context, cfg: DiagnosticExportConfig, window: Window): ContextRows {
+        val from = maxOf(window.time - cfg.precedingMillis, window.sessionStart)
         val rows = PriorityQueue(cfg.maxContextRecords, order)
         var matches = 0L
-        val source = ExportConfig(from, time, event.getString("process"))
+        val source = ExportConfig(from, window.time, window.process)
         val coverage = Exporter.visitRows(Exporter.sourceRoot(app), source) { encoded ->
             val row = JSONObject(encoded)
-            if (row.getInt("pid") == pid) {
+            if (row.getInt("pid") == window.pid) {
                 matches++
                 val text = row.getString("message")
                 if (text.length > 1024) {
@@ -141,8 +150,6 @@ internal object DiagnosticExporter {
             gaps.put(JSONObject().put("fileId", segment.fileId).put("reason", segment.diagnostic)
                 .put("verifiedBytes", segment.verifiedBytes).put("observedBytes", segment.observedBytes))
         }
-        event.put("context", JSONArray(rows.sortedWith(order))).put("contextFrom", from)
-            .put("contextOmitted", matches - rows.size).put("contextGaps", gaps)
-        return gaps.length() > 0 || matches > rows.size
+        return ContextRows(window, from, JSONArray(rows.sortedWith(order)), matches - rows.size, gaps)
     }
 }

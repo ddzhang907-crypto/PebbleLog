@@ -49,7 +49,7 @@ def main():
     parser.add_argument("--gradle", type=Path, required=True)
     parser.add_argument("--jdk", type=Path, required=True)
     parser.add_argument("--agp", choices=("8.6.1", "9.4.1"), required=True)
-    parser.add_argument("--kind", choices=("java", "mixed", "support"), required=True)
+    parser.add_argument("--kind", choices=("java", "mixed", "support", "measure"), required=True)
     parser.add_argument("--serial", required=True)
     parser.add_argument("--offline", action="store_true")
     args = parser.parse_args()
@@ -74,6 +74,8 @@ def main():
         (host/"gradle.properties").write_text("android.useAndroidX=true\norg.gradle.jvmargs=-Xmx1536m -Dfile.encoding=UTF-8\n")
         cmd = [args.gradle.resolve(), "-p", host, "--console=plain", "-PpebbleRepository="+str(repository),
                "-PhostAgp="+args.agp, "-PsdkVersion="+version, "-PhostId="+package]
+        if args.kind == "measure":
+            cmd.append("-PmeasureField")
         if args.kind == "support":
             cmd.append("-Psupport")
             support_checks.keys(ROOT, host, Path(temp), env)
@@ -93,10 +95,14 @@ def main():
             assert archive.read(notice) == product.read(notice) == (ROOT/"third_party/lz4/LICENSE").read_bytes()
         assert "Success" in device("install", apk)
         try:
-            runner = "SupportRunner" if args.kind == "support" else "Runner"
+            runner = {"support":"SupportRunner","measure":"FieldRunner"}.get(args.kind,"Runner")
             result = device("shell", "am", "instrument", "-w", package+"/dev.pebblelog.external."+runner)
             (report/"device.txt").write_text(result, encoding="utf-8")
             assert "external=PASS "+version in result and "INSTRUMENTATION_CODE: -1" in result, result
+            if args.kind == "measure":
+                field = json.loads(re.search(r"^INSTRUMENTATION_RESULT: field=(\{.+\})\s*$",result,re.M)[1])
+                assert field["records"] == 1024 and field["pairs"] == 4 and len(field["diagnosticMs"]) == 3
+                (report/"field.json").write_text(json.dumps(field,indent=2)+"\n",encoding="utf-8")
             if args.kind == "support":
                 for name in ("current.pbse", "next.pbse"):
                     device("pull", "/sdcard/Android/data/"+package+"/files/"+name, Path(temp)/name)
