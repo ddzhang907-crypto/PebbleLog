@@ -3,6 +3,7 @@ package dev.pebblelog.sample;
 import android.content.Context;
 
 import dev.pebblelog.Log;
+import dev.pebblelog.LogAdmission;
 import dev.pebblelog.PebbleLog;
 import dev.pebblelog.internal.NativeSmoke;
 
@@ -22,6 +23,6 @@ final class JavaInteropProbe {
     }
 
     static int write(String tag, String message) {
-        return Log.d(tag, message);
+        return LogAdmission.d(tag, message);
     }
 }

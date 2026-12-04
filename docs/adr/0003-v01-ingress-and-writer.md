@@ -8,6 +8,8 @@
 
 Java、Kotlin、JNI 与公共 C 入口使用同一套显式 `int` 值。`ACCEPTED` 只代表记录已经进入本进程的队列。Writer 此后遇到的编码、写入或同步失败，通过统计、状态查询和 Flush 结果报告。返回字节数会混淆接收与持久化，也无法表达过滤或降级。[PRD 第 4.1–4.5 节](../product/PRD_Architecture_Baseline_v1.0.md)
 
+产品收敛 R3 将以下完整状态保留在 `LogAdmission` 与 C ABI。普通 `Log` 遵循 Android 调用习惯，成功为正、过滤为零、失败为负。惰性 Debug 使用 `dLazy`，Java/Kotlin 的空字符串参数重载可以直接解析。
+
 | 值 | 接收状态码 | 调用返回时的含义 |
 |---:|---|---|
 | 0 | `ACCEPTED` | 记录已取得接收序号并成功入队。启用 Logcat 镜像时仍返回此值。 |

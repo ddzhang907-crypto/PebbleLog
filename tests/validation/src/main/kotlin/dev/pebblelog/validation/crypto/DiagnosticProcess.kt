@@ -40,7 +40,7 @@ open class DiagnosticProcess : ContentProvider() {
                 val entered = java.util.concurrent.CountDownLatch(1)
                 android.os.Handler(android.os.Looper.getMainLooper()).post { entered.countDown(); SystemClock.sleep(2400) }
                 check(entered.await(5, java.util.concurrent.TimeUnit.SECONDS))
-                check(Log.i("DiagFixture", "ordinary writer during main stall") == LogResult.ACCEPTED)
+                check(LogAdmission.i("DiagFixture", "ordinary writer during main stall") == LogResult.ACCEPTED)
                 check(PebbleLog.flush(true) == PebbleLog.OperationResult.COMPLETED)
             }
             "watchdog-stop" -> {
@@ -95,8 +95,8 @@ open class DiagnosticProcess : ContentProvider() {
             SystemClock.elapsedRealtime() < limit) Thread.sleep(5)
         check(PebbleLog.getInitializationResult() == PebbleLog.InitResult.READY)
         check(Diagnostics.getCrashStatus() == if (enabled) CaptureStatus.ACTIVE else CaptureStatus.DISABLED)
-        check(Log.i("DiagPrior", marker + "/earlier") == LogResult.ACCEPTED)
-        check(Log.i("DiagPrior", marker + "/" + method) == LogResult.ACCEPTED)
+        check(LogAdmission.i("DiagPrior", marker + "/earlier") == LogResult.ACCEPTED)
+        check(LogAdmission.i("DiagPrior", marker + "/" + method) == LogResult.ACCEPTED)
         check(PebbleLog.flush(true) == PebbleLog.OperationResult.COMPLETED)
         if (method == "restore") {
             val later = Thread.UncaughtExceptionHandler { t, e -> chain.uncaughtException(t, e) }

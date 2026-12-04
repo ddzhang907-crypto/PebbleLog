@@ -7,7 +7,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Process
 import android.os.SystemClock
-import dev.pebblelog.Log
+import dev.pebblelog.LogAdmission
 import dev.pebblelog.LogResult
 import dev.pebblelog.PebbleLog
 import java.util.concurrent.atomic.AtomicBoolean
@@ -27,13 +27,13 @@ class ExportFixtureProvider : ContentProvider() {
                 while (PebbleLog.getInitializationResult() == PebbleLog.InitResult.ENGINE_NOT_READY &&
                     SystemClock.elapsedRealtime() < end) Thread.sleep(5)
                 val prefix = requireNotNull(arg)
-                check(Log.i("foreign-sealed", prefix + "a".repeat(200 * 1024)) == LogResult.ACCEPTED)
-                check(Log.i("foreign-active", prefix + "b".repeat(200 * 1024)) == LogResult.ACCEPTED)
+                check(LogAdmission.i("foreign-sealed", prefix + "a".repeat(200 * 1024)) == LogResult.ACCEPTED)
+                check(LogAdmission.i("foreign-active", prefix + "b".repeat(200 * 1024)) == LogResult.ACCEPTED)
                 check(PebbleLog.flush(true) == PebbleLog.OperationResult.COMPLETED)
                 writing.set(true)
                 worker = Thread({
                     while (writing.get()) {
-                        Log.i("foreign-tick", prefix)
+                        LogAdmission.i("foreign-tick", prefix)
                         Thread.sleep(10)
                     }
                 }, "fixture-writer").apply { start() }

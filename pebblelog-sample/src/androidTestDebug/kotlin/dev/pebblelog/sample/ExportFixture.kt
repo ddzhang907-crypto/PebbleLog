@@ -56,7 +56,7 @@ internal class ExportFixture {
         try {
             repeat(3) { session ->
                 open(64L * 1024 * 1024)
-                repeat(24) { n -> assertEquals(LogResult.ACCEPTED, Log.i(marker, "$session-$n:$payload")) }
+                repeat(24) { n -> assertEquals(LogResult.ACCEPTED, LogAdmission.i(marker, "$session-$n:$payload")) }
                 assertEquals(PebbleLog.OperationResult.COMPLETED, PebbleLog.close())
             }
             val expected = fetch()
@@ -98,7 +98,7 @@ internal class ExportFixture {
         val unrelated = File(exportDir, "host-" + marker).apply { writeText("owned-by-test"); setLastModified(1) }
         try {
             val since = System.currentTimeMillis()
-            assertEquals(LogResult.ACCEPTED, Log.i("current", marker + "\u0000\n"))
+            assertEquals(LogResult.ACCEPTED, LogAdmission.i("current", marker + "\u0000\n"))
             val full = export(ExportConfig(fromTime = since - 5000))
             val file = requireNotNull(full.file).also { outputs.add(it) }
             assertEquals(ExportStatus.PARTIAL, full.status)
@@ -111,7 +111,7 @@ internal class ExportFixture {
             val other = rows.single { it.getString("tag") == "foreign-sealed" }
             val foreign = other.getString("process")
             assertTrue(full.segments.any { it.process == foreign && it.diagnostic == "active_unknown_range" && it.verifiedBytes == null })
-            assertEquals(LogResult.ACCEPTED, Log.i("after", marker))
+            assertEquals(LogResult.ACCEPTED, LogAdmission.i("after", marker))
             val past = export(ExportConfig(0, since - 1, app.packageName, mine.getString("fileId")))
             val pastFile = requireNotNull(past.file).also { outputs.add(it) }
             assertEquals(ExportStatus.COMPLETE, past.status)

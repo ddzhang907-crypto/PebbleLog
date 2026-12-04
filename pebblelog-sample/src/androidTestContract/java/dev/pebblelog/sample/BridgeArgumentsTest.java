@@ -12,6 +12,7 @@ import dev.pebblelog.internal.NativeBridge;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
 
 public class BridgeArgumentsTest {
     @Test public void rejectsMalformedJniInputsWithoutChangingTheActiveReceiver() {
@@ -24,7 +25,7 @@ public class BridgeArgumentsTest {
         assertEquals(LogResult.INVALID_ARGUMENT, NativeBridge.nativeWrite(Log.DEBUG, "tag", "msg", -1));
         assertEquals(LogResult.INVALID_ARGUMENT, NativeBridge.nativeWrite(Log.DEBUG, null, "msg", NativeBridge.SOURCE_JAVA));
         assertNull(ContractCapture.take());
-        assertEquals(LogResult.ACCEPTED, Log.d("tag", "still reachable"));
+        assertTrue(Log.d("tag", "still reachable") > 0);
         assertNotNull(ContractCapture.take());
     }
 }

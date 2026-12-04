@@ -35,8 +35,8 @@ class CorpusRunner : Instrumentation() {
         while (PebbleLog.getInitializationResult() == PebbleLog.InitResult.ENGINE_NOT_READY &&
             SystemClock.elapsedRealtime() < until) Thread.sleep(5)
         val message = "日志🪨".repeat(12000)
-        check(Log.i("compressed", message) == LogResult.ACCEPTED)
-        check(Log.i("small", "after") == LogResult.ACCEPTED)
+        check(LogAdmission.i("compressed", message) == LogResult.ACCEPTED)
+        check(LogAdmission.i("small", "after") == LogResult.ACCEPTED)
         check(PebbleLog.close() == PebbleLog.OperationResult.COMPLETED)
         val file = dir.listFiles()!!.single { it.extension == "pblog" && it !in before }
         check(file.length() < message.toByteArray().size / 8)

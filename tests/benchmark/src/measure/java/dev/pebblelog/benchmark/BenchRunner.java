@@ -14,6 +14,7 @@ import com.dianping.logan.LoganConfig;
 import com.tencent.mars.xlog.Xlog;
 import dev.pebblelog.Log;
 import dev.pebblelog.LogResult;
+import dev.pebblelog.LogAdmission;
 import dev.pebblelog.PebbleLog;
 import dev.pebblelog.internal.NativeBridge;
 import dev.pebblelog.internal.NativeSmoke;
@@ -92,7 +93,7 @@ public final class BenchRunner extends Instrumentation {
     }
     private int write() {
         switch (backend) {
-            case "pebble": return Log.i(TAG, message);
+            case "pebble": return LogAdmission.i(TAG, message);
             case "logcat": return android.util.Log.i(TAG, message) >= 0 ? 0 : -1;
             case "xlog": com.tencent.mars.xlog.Log.i(TAG, message); return 0;
             default: Logan.w(message, 1); return 0;

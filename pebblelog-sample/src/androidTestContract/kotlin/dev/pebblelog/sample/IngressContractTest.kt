@@ -2,6 +2,7 @@ package dev.pebblelog.sample
 
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.pebblelog.Log
+import dev.pebblelog.LogAdmission
 import dev.pebblelog.LogResult
 import dev.pebblelog.PebbleLog
 import dev.pebblelog.contract.CapturedRecord
@@ -49,7 +50,7 @@ class IngressContractTest {
             else PebbleLog.init(app, PebbleLog.Config.Builder().build())
         }
         assertEquals(setOf(PebbleLog.InitResult.ENGINE_NOT_READY), results.toSet())
-        assertEquals(LogResult.ACCEPTED, Log.d("init", "reachable"))
+        assertEquals(LogResult.ACCEPTED, LogAdmission.d("init", "reachable"))
         assertEquals("reachable", String(take().message, Charsets.UTF_8))
     }
 
@@ -57,13 +58,13 @@ class IngressContractTest {
         startCapture()
         assertEquals(LogResult.INVALID_ARGUMENT, JavaInteropProbe.write(null, "x"))
         assertEquals(LogResult.INVALID_ARGUMENT, JavaInteropProbe.write("tag", null))
-        assertEquals(LogResult.INVALID_ARGUMENT, Log.d("", "invalid"))
+        assertEquals(LogResult.INVALID_ARGUMENT, LogAdmission.d("", "invalid"))
         assertNull(ContractCapture.take())
         val tag = "标签\u0000尾"
         // The surrogate pair straddles the JNI conversion chunk boundary.
         val body = "a".repeat(255) + "🪨\u0000中文\n"
         assertEquals(LogResult.ACCEPTED, JavaInteropProbe.write(tag, body))
-        assertEquals(LogResult.ACCEPTED, Log.d("Kotlin", ""))
+        assertEquals(LogResult.ACCEPTED, LogAdmission.d("Kotlin", ""))
         val first = take()
         val second = take()
         assertArrayEquals(tag.toByteArray(), first.tag)
@@ -81,7 +82,7 @@ class IngressContractTest {
 
     @Test fun isolatedSurrogatesAreReplacedAndMarked() {
         startCapture()
-        assertEquals(LogResult.ACCEPTED, Log.d("bad\udc00", "\ud800A\udfff\ud800"))
+        assertEquals(LogResult.ACCEPTED, LogAdmission.d("bad\udc00", "\ud800A\udfff\ud800"))
         val record = take()
         assertEquals(ContractCapture.REPLACED, record.flags)
         assertArrayEquals("bad\ufffd".toByteArray(), record.tag)
@@ -95,7 +96,7 @@ class IngressContractTest {
         val exact = prefix + "🪨"
         for ((input, expected) in listOf(exact to exact, exact + "x" to exact,
             prefix + "a🪨" to prefix + "a", "x".repeat(limit + 1) to "x".repeat(limit))) {
-            assertEquals(LogResult.ACCEPTED, Log.d("limit", input))
+            assertEquals(LogResult.ACCEPTED, LogAdmission.d("limit", input))
             val record = take()
             assertArrayEquals(expected.toByteArray(), record.message)
             assertEquals(if (input == expected) 0 else ContractCapture.TRUNCATED, record.flags)
@@ -104,11 +105,11 @@ class IngressContractTest {
 
     @Test fun eachAcceptedConcurrentWriteCanBeTakenOnce() {
         startCapture()
-        assertEquals(LogResult.ACCEPTED, Log.d("sequence", "before"))
+        assertEquals(LogResult.ACCEPTED, LogAdmission.d("sequence", "before"))
         val base = take().sequence
         val outcomes = concurrent(40) { index ->
             val text = "message-$index"
-            val code = if (index % 2 == 0) Log.d("threads", text)
+            val code = if (index % 2 == 0) LogAdmission.d("threads", text)
                 else JavaInteropProbe.write("threads", text)
             text to code
         }
@@ -119,19 +120,19 @@ class IngressContractTest {
         assertEquals(accepted.sorted(), delivered.map { String(it.message, Charsets.UTF_8) }.sorted())
         assertEquals((1..8).map { base + it }, delivered.map { it.sequence })
         assertNull(ContractCapture.take())
-        assertEquals(LogResult.ACCEPTED, Log.d("sequence", "after"))
+        assertEquals(LogResult.ACCEPTED, LogAdmission.d("sequence", "after"))
         assertEquals(base + 9, take().sequence)
     }
 
     @Test fun byteCapacityRejectsWithoutConsumingASequence() {
         startCapture()
         val large = "x".repeat(256 * 1024)
-        repeat(3) { assertEquals(LogResult.ACCEPTED, Log.d("bytes", large)) }
-        assertEquals(LogResult.QUEUE_FULL, Log.d("bytes", large))
+        repeat(3) { assertEquals(LogResult.ACCEPTED, LogAdmission.d("bytes", large)) }
+        assertEquals(LogResult.QUEUE_FULL, LogAdmission.d("bytes", large))
         val initial = List(3) { take().sequence }
         assertTrue(initial.zipWithNext().all { (a, b) -> b == a + 1 })
         assertNull(ContractCapture.take())
-        assertEquals(LogResult.ACCEPTED, Log.d("bytes", large))
+        assertEquals(LogResult.ACCEPTED, LogAdmission.d("bytes", large))
         assertEquals(initial.last() + 1, take().sequence)
     }
 }

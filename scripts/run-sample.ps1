@@ -46,7 +46,7 @@ do {
             Where-Object { $_ -match ("^\S+\s+\S+\s+" + $appPid + '\s+') })
         $lines | Set-Content -Encoding UTF8 (Join-Path $EvidenceDir 'sample.log')
         if ($lines -match 'PebbleLogSmoke\s*:\s*FAIL') { throw 'JNI Smoke reported failure' }
-        $ingress = $lines -match 'PebbleLogIngress\s*:\s*pre=-1 init=READY kotlin=0 java=0 invalid=-3 flush=COMPLETED'
+        $ingress = $lines -match 'PebbleLogIngress\s*:\s*pre=-1 init=READY kotlin=1 java=1 invalid=-3 flush=COMPLETED'
         if ($ingress -and $lines -match ('PebbleLogSmoke\s*:\s*PASS build=C\+\+17/\S+ pageSize=' + $page + ' kotlin=-5 java=2147483648\b')) {
             Write-Output "PASS $Variant JNI Smoke and storage flush, page size $page. Evidence $EvidenceDir"
             return

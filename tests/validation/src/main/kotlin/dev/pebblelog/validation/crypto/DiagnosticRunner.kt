@@ -138,7 +138,7 @@ class DiagnosticRunner : Instrumentation() {
                 check(bytes[4].toInt() == 1 && (first == null || first!!.contentEquals(bytes)))
                 first = bytes
             }
-            check(Log.i("DiagHistory", "synthetic") == LogResult.ACCEPTED)
+            check(LogAdmission.i("DiagHistory", "synthetic") == LogResult.ACCEPTED)
             check(PebbleLog.close() == PebbleLog.OperationResult.COMPLETED)
         }
         if (sdk >= 30) {
@@ -169,7 +169,7 @@ class DiagnosticRunner : Instrumentation() {
         val limit = SystemClock.elapsedRealtime() + 10000
         while (PebbleLog.getInitializationResult() == PebbleLog.InitResult.ENGINE_NOT_READY &&
             SystemClock.elapsedRealtime() < limit) Thread.sleep(5)
-        check(Log.i("DiagPrior", run + "/other-process") == LogResult.ACCEPTED && PebbleLog.close() == PebbleLog.OperationResult.COMPLETED)
+        check(LogAdmission.i("DiagPrior", run + "/other-process") == LogResult.ACCEPTED && PebbleLog.close() == PebbleLog.OperationResult.COMPLETED)
         val pid = crash(listOf("encrypted")).getValue("encrypted")
         val proc = app.packageName + ":encryptedCrash"
         val request = DiagnosticExportConfig(process = proc, pid = pid, fromTime = begin, maxContextRecords = 8)

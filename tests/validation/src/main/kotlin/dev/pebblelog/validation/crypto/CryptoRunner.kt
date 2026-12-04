@@ -55,7 +55,7 @@ class CryptoRunner : Instrumentation() {
             val before = dir.listFiles()?.toSet().orEmpty()
             open(compressed)
             for (index in 0..3) {
-                check(Log.i("PebbleSec", message(compressed, index)) == LogResult.ACCEPTED)
+                check(LogAdmission.i("PebbleSec", message(compressed, index)) == LogResult.ACCEPTED)
                 check(PebbleLog.flush(true) == PebbleLog.OperationResult.COMPLETED) { "flush " + index }
             }
             check(PebbleLog.close() == PebbleLog.OperationResult.COMPLETED)
@@ -131,7 +131,7 @@ class CryptoRunner : Instrumentation() {
         for (compress in listOf(false, true)) {
             val before = dir.listFiles()!!.toSet()
             open(compress, false)
-            check(Log.i("format-mix", run + "/plain/" + compress) == LogResult.ACCEPTED)
+            check(LogAdmission.i("format-mix", run + "/plain/" + compress) == LogResult.ACCEPTED)
             check(PebbleLog.close() == PebbleLog.OperationResult.COMPLETED)
             val file = dir.listFiles()!!.single { it !in before && it.extension == "pblog" }
             plain += file
@@ -229,7 +229,7 @@ class CryptoRunner : Instrumentation() {
             while (PebbleLog.getInitializationResult() == PebbleLog.InitResult.ENGINE_NOT_READY &&
                 SystemClock.elapsedRealtime() < deadline) Thread.sleep(5)
             check(PebbleLog.getInitializationResult() == PebbleLog.InitResult.ENCRYPTION_UNAVAILABLE)
-            check(Log.e("PebbleSec", run + "/private/failed-open") == LogResult.UNAVAILABLE)
+            check(LogAdmission.e("PebbleSec", run + "/private/failed-open") == LogResult.UNAVAILABLE)
             check(PebbleLog.getStatistics()?.lastEncryptionError == "key_unavailable")
             PebbleLog.close()
         } finally { check(guard.delete() && saved.renameTo(guard)) }
@@ -251,7 +251,7 @@ class CryptoRunner : Instrumentation() {
             unrelated.writeText("host")
             open(false, false)
             check(!expired.exists() && unrelated.readText() == "host")
-            check(Log.i("Budget", "a".repeat(8192)) == LogResult.ACCEPTED)
+            check(LogAdmission.i("Budget", "a".repeat(8192)) == LogResult.ACCEPTED)
             check(PebbleLog.close() == PebbleLog.OperationResult.COMPLETED)
             val source = dir.listFiles()!!.single { it !in old && it.name.endsWith(".pblog") }
             val orig = source.readBytes()
@@ -284,7 +284,7 @@ class CryptoRunner : Instrumentation() {
             open(compressed, encrypted, true)
             val start = SystemClock.elapsedRealtimeNanos()
             val cpu = android.os.Process.getElapsedCpuTime()
-            for (text in messages) check(Log.i("PbCodecBench", text) == LogResult.ACCEPTED)
+            for (text in messages) check(LogAdmission.i("PbCodecBench", text) == LogResult.ACCEPTED)
             check(PebbleLog.flush(true, 30000) == PebbleLog.OperationResult.COMPLETED)
             val millis = (SystemClock.elapsedRealtimeNanos() - start) / 1000000.0
             val cpuMillis = android.os.Process.getElapsedCpuTime() - cpu

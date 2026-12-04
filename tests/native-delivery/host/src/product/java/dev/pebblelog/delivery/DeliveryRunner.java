@@ -50,7 +50,7 @@ public final class DeliveryRunner extends Instrumentation {
                 SystemClock.sleep(5);
             check(PebbleLog.getInitializationResult() == PebbleLog.InitResult.READY, "storage");
             Set<File> before = segments();
-            check(Log.i(tag, "java") == LogResult.ACCEPTED && KotlinConsumer.write(tag) == LogResult.ACCEPTED, "JVM calls");
+            check(Log.i(tag, "java") > 0 && KotlinConsumer.write(tag) > 0, "JVM calls");
             check(produce(tag) == LogResult.ACCEPTED, "C and C++ calls");
             check(PebbleLog.close() == PebbleLog.OperationResult.COMPLETED && status() == LogResult.CLOSED, "close");
             Set<File> files = segments();

@@ -58,7 +58,7 @@ class HookRunner : Instrumentation() {
         check(LogcatHook.getStatus() == if (supported) LogcatHook.Status.INSTALLED else LogcatHook.Status.UNSUPPORTED)
         android.util.Log.i(tag, run + "/java-日志🪨")
         check(LiblogProbe.emit(run + "/ndk", false) > 0)
-        check(Log.i(tag, run + "/sdk") == LogResult.ACCEPTED)
+        check(LogAdmission.i(tag, run + "/sdk") == LogResult.ACCEPTED)
         check(LiblogProbe.emit(run + "/c", true) == LogResult.ACCEPTED)
         check(LogcatHook.setEnabled(false) == LogcatHook.Status.DISABLED)
         android.util.Log.i(tag, run + "/disabled")
@@ -87,7 +87,7 @@ class HookRunner : Instrumentation() {
             check(LogcatHook.probe() == LogcatHook.Probe.DISABLED)
             check(LogcatHook.setEnabled(true) == LogcatHook.Status.INSTALLED)
             check(LogcatHook.probe() == LogcatHook.Probe.NOT_OBSERVED)
-            check(Log.i(tag, run + "/independent") == LogResult.ACCEPTED)
+            check(LogAdmission.i(tag, run + "/independent") == LogResult.ACCEPTED)
             check(PebbleLog.flush(true) == PebbleLog.OperationResult.COMPLETED)
             val found = records().associate { it.getString("message").removePrefix(run) to it.getInt("source") }
             check(found == mapOf("/before" to 3, "/independent" to 1)) { found.toString() }
@@ -103,7 +103,7 @@ class HookRunner : Instrumentation() {
         open(true)
         val before = requireNotNull(LogcatHook.getStatistics())
         check(LiblogProbe.emit(run + "/external", false) > 0)
-        check(Log.i(tag, run + "/sdk") == LogResult.ACCEPTED)
+        check(LogAdmission.i(tag, run + "/sdk") == LogResult.ACCEPTED)
         check(LiblogProbe.emit(run + "/c", true) == LogResult.ACCEPTED)
         android.util.Log.i("PebbleHookSkip", run + "/filtered")
         android.util.Log.i("z".repeat(129), "synthetic")
