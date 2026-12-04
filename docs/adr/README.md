@@ -6,6 +6,12 @@ ADRs record consequential technical decisions, their context and trade-offs.
 
 - [ADR-0001 Android 管理层采用 Kotlin](0001-kotlin-android-layer.md)
 - [ADR-0002 Android 构建基线、最低 API 与页面兼容性](0002-android-build-baseline-and-page-size.md)
+- [ADR-0003 v0.1 接收状态码、WARN 双配额预留与 Flush Barrier](0003-v01-ingress-and-writer.md)
+- [ADR-0004 v0.1 记录大小、异常恢复、多进程导出与共享 C++ Parser](0004-v01-storage-and-recovery.md)
+
+**Proposed · 等待混合 Native 宿主实测**
+
+- [STL 与 Prefab 交付选型](../architecture/v0.1-design.md#native-delivery)。V01-02 将分别验证运行库共存与头文件/库的消费方式，再提交选型结论。
 
 Create an ADR when a decision materially affects one or more of:
 

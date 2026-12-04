@@ -58,9 +58,8 @@
 
 Agent 首次接手后，先输出或创建：
 
--   `docs/implementation-plan.md`：按阶段拆分的实施计划、文件清单、依赖、风险、验收标准。
--   `docs/adr/`：对尚未定案的关键技术选择记录 ADR。
--   `docs/status.md`：当前完成状态、未完成项、已知问题。
+-   在现有[实施计划](../implementation/plan.md)中维护阶段任务、文件范围、依赖、风险、验收标准，以及完成状态、未完成项和已知问题。
+-   在[技术决策记录](../adr/README.md)中记录待选方案与已批准的决策。
 -   一份实际构建环境检查结果：JDK、Gradle、AGP、NDK、CMake、Android
     SDK、可用 ABI。
 
@@ -97,7 +96,7 @@ API、可选 Logcat
 -   使用 Native C++ 实现核心日志引擎。
 -   使用文件映射（POSIX `mmap`）作为日志数据写入路径。
 -   普通日志调用采用异步、有界队列，不在调用线程执行压缩、加密和磁盘同步。
--   采用单写入线程或经过验证的等效模型，避免多个线程直接竞争文件写入位置。
+-   v0.1 每进程使用单 Writer Thread，独占 mmap 写入位置。
 -   提供批量编码、批量刷盘、文件轮转、恢复和空间控制。
 
 ### G3：日志可恢复、可导出
@@ -120,7 +119,7 @@ API、可选 Logcat
 ### G5：隐私与安全
 
 -   日志默认保存在应用私有目录。
--   支持日志级别、Tag 过滤、脱敏和保留策略。
+-   v0.1 支持级别、Tag 过滤和保留策略。宿主负责在调用前处理敏感信息，自动脱敏留待后续扩展。
 -   支持压缩和 AES-GCM 加密（分阶段实现）。
 -   默认不上传日志。
 -   不默认读取其他应用或整个设备的系统日志。
@@ -286,9 +285,7 @@ ASSERT  = 7;
 -   `Throwable` 的堆栈信息必须被记录。
 -   空 Tag、空 Message、超长
     Message、中文、Emoji、换行符必须有明确处理策略。
--   日志写入方法返回 `int`，文档必须明确 PebbleLog 返回值表示"被 SDK
-    接收/写入的状态或字节数"，不保证与 Android 原生 `Log`
-    的底层返回值逐字节一致。
+-   写入方法返回稳定的 `int` 接收状态码。Java、Kotlin 与 C 共用相同数值，`ACCEPTED` 仅表示已成功入队。后续写入和同步结果通过状态与 Flush 查询。[状态码表](../adr/0003-v01-ingress-and-writer.md)
 -   `isLoggable()` 必须根据全局级别和 Tag 规则返回。
 -   Tag 过滤规则应支持精确匹配和前缀匹配；复杂正则不作为首版必需能力。
 
@@ -348,9 +345,9 @@ PebbleLog.init(
   retentionDays                                      7 最长保留天数
   queueMaxRecords                                 8192 队列最大记录数，待基准测试调整
   queueMaxBytes                                  4 MiB 队列最大总字节数
-  batchMaxBytes                                 64 KiB 单批编码上限
+  batchMaxBytes                                 64 KiB Writer 组批目标阈值，允许较大的单记录帧
   flushIntervalMs                              1000 ms 后台刷盘周期，待实测调整
-  maxMessageBytes                              256 KiB 单条消息上限，超出后分片或标记截断
+  maxMessageBytes                              256 KiB 单条 UTF-8 消息正文上限，超出时按完整字符边界截断并标记
   compression                    NONE（P0）/ LZ4（P1） 压缩模式
   encryption                               false（P0） 是否加密
   javaCrashCapture                         false（P1） 是否安装 Java Crash Handler
@@ -358,7 +355,7 @@ PebbleLog.init(
   liblogHook                               false（P1） 是否启用进程级 liblog Hook
   systemLogCapture                         false（P2） 是否尝试设备日志授权采集
 
-以上数值是首轮工程默认值，不是最终性能结论。必须通过真实设备测试校准。
+v0.1 采用 256 KiB 单条正文上限和 64 KiB 批次目标。超过批次目标的合法记录可独占一帧，v0.1 不做跨 Frame 分片。其他队列容量与时间预算为工程默认值，须通过实测校准。[记录与帧边界](../adr/0004-v01-storage-and-recovery.md)
 
 ## 4.3 Native C/C++ 日志 API（P0）
 
@@ -395,7 +392,7 @@ int pb_log_write(
 
 -   Java/Kotlin 公共 API 经 JNI、Native API 经 C ABI 进入同一个日志引擎。
 -   C ABI 必须包含版本信息或版本查询接口。
--   公共头文件不得暴露内部队列、文件映射结构或私有 C++ 类。
+-   公共 C ABI 不暴露 STL 类型、内部队列、文件映射结构或私有 C++ 类。C++ 异常在边界内转换为可查询的错误。
 -   宏应支持文件名、行号等可选元信息，但不得让格式化过程在调用线程执行过多工作。
 -   Native API 可在 SDK 初始化后使用；未初始化时必须有明确的降级策略。
 -   第三方 Native 模块不需要回调 Java。
@@ -511,8 +508,7 @@ JVM Log / C API / liblog Hook
 -   生产者不得因队列满而无限等待。
 -   首版可以采用经过测试的 Mutex + Condition Variable
     队列，不要求为了性能过早引入复杂无锁队列。
--   队列满时优先丢弃低优先级日志（VERBOSE/DEBUG），再考虑
-    INFO/WARN；ERROR/ASSERT 应尽量通过保留容量或独立紧急通道提高成功率。
+-   所有级别共用一条 FIFO，WARN、ERROR、ASSERT 共享记录数和字节数两种预留。VERBOSE、DEBUG、INFO 任一普通额度用尽即拒绝新记录，高级别也受总上限约束。已接收入队的记录保持顺序，不驱逐、不重排。[准入约定](../adr/0003-v01-ingress-and-writer.md)
 -   任何优先级都不能保证在进程被强杀或设备断电时绝对不丢。
 -   记录队列接收数、成功写入数、丢弃数、编码失败数、磁盘写入失败数。
 -   队列满时不能通过同一个日志系统递归报告"队列满"；使用内部计数器或一次性状态标记。
@@ -570,7 +566,7 @@ context.getNoBackupFilesDir()/pebblelog/
   --------------- -----------------------------------------------
   recordVersion   记录版本
   recordLength    总记录长度
-  sequence        单文件递增序号
+  sequence        本进程本次引擎会话的接收序号，轮转前后连续递增
   wallTimeMs      Unix 毫秒时间
   monotonicNs     单调时钟时间
   pid/tid         进程和线程
@@ -578,7 +574,7 @@ context.getNoBackupFilesDir()/pebblelog/
   source          JAVA / NATIVE / LIBLOG / CRASH / ANR / SYSTEM
   tagLength       Tag 长度
   messageLength   消息长度
-  flags           截断、分片、脱敏等标记
+  flags           v0.1 记录正文截断标志，后续扩展按格式版本定义
   payload         Tag 和 Message 等内容
 
 #### 批次帧（Frame）
@@ -618,8 +614,7 @@ Frame 至少包含：
 -   显式同步 Flush 才允许执行 `msync(MS_SYNC)` /
     `fdatasync()`，且应由后台线程或调用者明确选择。
 -   `close()` 时执行尽可能完整的刷盘。
--   需要区分"已进入队列""已写入映射页""已提交完整
-    Frame""已同步到持久介质"四种状态。
+-   区分已入队、已写入映射、已提交完整帧和已完成同步。Flush 在同一 FIFO 插入带接收序号 N 的 Barrier。同步 Flush 须覆盖该进程在请求前接受的全部记录，包括此前轮转的文件及必要目录项。超时或任一旧段失败均不得报告同步成功。[Flush 契约](../adr/0003-v01-ingress-and-writer.md)
 -   文档不得将 mmap 描述为绝对不丢数据。
 -   必须测试 SIGKILL、进程崩溃、磁盘空间不足和设备重启场景。
 -   `ftruncate()`、映射长度、文件扩展和映射边界必须严谨处理，避免
@@ -706,7 +701,7 @@ Frame 至少包含：
 -   当前正在写入的文件不得被清理。
 -   磁盘空间不足时停止或降级写入，并暴露错误状态。
 -   不得通过删除宿主 App 其他文件腾出空间。
--   多进程各自管理自己的日志目录或通过安全的全局协调机制管理；首版优先每进程独立配额。
+-   v0.1 各进程独立目录、独立 Writer，优先使用每进程配额。清理须保护待同步的轮转段。[轮转和导出边界](../adr/0004-v01-storage-and-recovery.md)
 
 ## 4.9 日志导出与解码（P0）
 
@@ -735,12 +730,12 @@ PebbleLog.exportLogs(
 -   输出可阅读格式。
 -   导出期间不阻塞主线程。
 -   导出失败提供明确错误码。
--   导出不修改原始日志。
+-   导出不修改原始日志。其他进程仅纳入已封存文件，返回实际覆盖与遗漏范围、原因，无法定界的范围明确标注未知。
 -   导出文件路径由调用方获取。
 
 ### 桌面端解码工具
 
-仓库应包含独立解码工具或明确可复用的解码模块：
+v0.1 的 SDK 恢复器、SDK 导出器与桌面 CLI 共享可移植 C++ Parser。CLI 目标目录如下。[共享解析边界](../adr/0004-v01-storage-and-recovery.md)
 
 ``` text
 tools/
@@ -757,8 +752,7 @@ tools/
 -   后续支持 LZ4、AES-GCM。
 -   对未知版本给出清晰错误，不得错误解析。
 
-如果暂时无法在首期实现完整 CLI，至少必须提供 SDK
-内导出明文文本的能力，不能只产出无法读取的二进制文件。
+首期交付 SDK 明文导出与最小桌面 CLI。两端和恢复器对同一文件须给出一致的有效记录、最后完整偏移及诊断。
 
 ## 4.10 Java Crash 捕获（P1）
 
@@ -921,7 +915,8 @@ Android API 30+ 使用 `ActivityManager.getHistoricalProcessExitReasons()`
   `AnrWatchdog`          主线程心跳和堆栈采集               宣称系统确认 ANR
   `LogcatHook`           API 30+ 当前进程 liblog 日志采集   整机日志读取
   `SystemLogCollector`   授权后设备日志采集                 普通第三方默认能力
-  `Exporter`             文件解码和导出                     修改原始日志
+  `Parser`               共享 C++ 字节解析、校验与有效前缀     Android、JNI 或文件管理
+  `Exporter`             调用 Parser 导出可读文件             修改原始日志
 
 ## 5.3 推荐仓库结构
 
@@ -937,9 +932,8 @@ PebbleLog/
 ├── build.gradle
 ├── gradle/
 ├── docs/
-│   ├── PRD-Architecture.md
-│   ├── implementation-plan.md
-│   ├── status.md
+│   ├── product/PRD_Architecture_Baseline_v1.0.md
+│   ├── implementation/plan.md
 │   └── adr/
 ├── pebblelog-android/
 │   ├── build.gradle
@@ -1045,7 +1039,7 @@ LoggerCore
 ## 7.2 多进程
 
 -   每个 Android 进程单独初始化。
--   每个进程使用独立目录或独立文件前缀。
+-   每个进程使用独立目录和独立 Writer。
 -   不允许多个进程直接写同一个 mmap 文件。
 -   文件名包含进程名、PID、日期和分片序号。
 -   导出阶段可以聚合多个进程文件并按时间排序。
@@ -1134,7 +1128,7 @@ LogStats stats = PebbleLog.getStats();
 1.  默认使用应用私有目录。
 2.  默认不申请网络、外部存储和整机日志权限。
 3.  默认不上传日志。
-4.  提供敏感字段脱敏接口。
+4.  v0.1 不实现自动脱敏。宿主须在写入前处理敏感内容，私有日志文件、Logcat 与导出均可能含原文。公共入口在入队或输出前保留后续内容处理的扩展位置。[隐私边界](../adr/0003-v01-ingress-and-writer.md)
 5.  不建议记录密码、Token、Cookie、密钥、手机号、身份证号等敏感信息。
 6.  日志导出由宿主显式触发。
 7.  加密密钥不得明文写入文件。
@@ -1410,8 +1404,7 @@ groupId。
 
 -   AAR 内包含对应 ABI 的 `.so`。
 -   明确 `abiFilters`。
--   评估是否需要 `c++_shared`，避免与宿主 App 的 C++ Runtime 冲突。
--   对外 C/C++ 使用 Prefab 或明确的 Native 集成文档。
+-   STL 与 Prefab 交付方式保留 Proposed。V01-02 先让候选 AAR 与宿主已有的独立 C++ 库共存，分别验证运行库与 Prefab/显式头文件集成，再确定交付方案。[Native 交付评估](../architecture/v0.1-design.md#native-delivery)
 -   发布前检查 AAR 内容、ABI、符号和依赖树。
 -   不要求普通 Java 用户手动复制 `.so`。
 -   如果发布 Prefab 包，提供可工作的 CMake 示例。
@@ -1534,7 +1527,7 @@ Android
 ## 15.1 开始阶段前
 
 1.  阅读本文件。
-2.  阅读当前 `docs/status.md`。
+2.  阅读[实施计划](../implementation/plan.md)中的当前阶段、完成状态与阻塞项。
 3.  检查仓库实际状态。
 4.  确认当前阶段的输入、输出和依赖。
 5.  列出本阶段要新增或修改的文件。
@@ -1571,27 +1564,25 @@ Android
 
 并更新：
 
--   `docs/status.md`
+-   [实施计划](../implementation/plan.md)中的验收结果、未完成项与阻塞
 -   `CHANGELOG.md`（如果形成用户可见变化）
 -   对应 ADR（如果决策发生变化）
 
 ## 15.4 第一轮推荐实施顺序
 
-建议从最小垂直链路开始：
+下列模板以工程骨架为起点。H2-02 的既有工程与 Smoke 验收直接复用。V01-01 验证产品 JVM/JNI 接收契约，V01-02 验证混合 Native 宿主交付。执行次序和剩余的 16 KB Smoke 验收以[实施计划](../implementation/plan.md)为准。
 
-**Task 1：工程骨架**
+**Task 1：工程骨架（H2-02）**
 
--   建立 Android Library 和 Sample。
--   配置 Gradle、CMake、NDK。
--   确认目标 ABI。
--   能构建并安装 Sample。
+-   复用已提交的 Library、Sample、Gradle/CMake/NDK 配置及三 ABI 构建证据。
+-   H2-02 尚待在 16 KB 页设备验证现有 Smoke。产品任务从新的 JVM/JNI 写入契约开始。[H2-02 实际覆盖](../architecture/current.md)
 
 **Task 2：Kotlin 公共门面与 JNI 连通**
 
 -   实现 `PebbleLog.init()`。
 -   实现 `dev.pebblelog.Log.d()`，分别从 Java 和 Kotlin 编译调用。
 -   JNI 能接收 Tag 和 Message。
--   Native 暂时只将记录写入内存队列或测试输出。
+-   通过测试队列核验入队状态。单纯的测试输出不能返回 `ACCEPTED`。
 -   完成中文、Emoji 和线程测试。
 
 **Task 3：Native 有界队列**
