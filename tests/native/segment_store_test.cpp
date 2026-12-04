@@ -5,7 +5,7 @@
 #include <cstring>
 #include <dirent.h>
 #include <fcntl.h>
-#include <fstream>
+#include "fixture_file.h"
 #include <iterator>
 #include <string>
 #include <sys/stat.h>
@@ -67,10 +67,7 @@ void one(bool fail) {
     const auto path = dir + name;
     struct stat st{};
     CHECK(stat(path.c_str(), &st) == 0 && (st.st_mode & 0777) == 0600);
-    std::ifstream stream(path, std::ios::binary);
-    CHECK(stream.good());
-    std::vector<uint8_t> bytes{std::istreambuf_iterator<char>(stream),std::istreambuf_iterator<char>()};
-    stream.close();
+    const auto bytes = fixture::read(path.c_str());
     format::Cursor cursor{};
     size_t count = 0;
     auto visit = [](void* ctx, const RecordView& r) {

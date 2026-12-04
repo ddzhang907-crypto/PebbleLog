@@ -7,7 +7,7 @@
 #include <cstring>
 #include <dirent.h>
 #include <fcntl.h>
-#include <fstream>
+#include "fixture_file.h"
 #include <iterator>
 #include <string>
 #include <sys/stat.h>
@@ -119,7 +119,8 @@ void quotas(const char* root) {
     struct stat st{};
     CHECK(stat(sealed.back().c_str(), &st) == 0);
     const auto host = dir + "/pb-1-1-00000000000000000000000000000000.pblog";
-    { std::ofstream copy(host, std::ios::binary); std::ifstream original(sealed.back(), std::ios::binary); copy << original.rdbuf(); }
+    const auto duplicate = fixture::read(sealed.back().c_str());
+    fixture::write(host.c_str(), duplicate.data(), duplicate.size());
     const auto quota = pruneSegments(fd, process, st.st_size, 7, 0);
     CHECK(quota.removed == 2 && quota.errors == 0 && access(sealed.back().c_str(), F_OK) == 0);
     CHECK(access(host.c_str(), F_OK) == 0);

@@ -167,6 +167,10 @@ As each capability is implemented, add tests for:
 
 H2 的工程 Smoke 验证库加载。V01-05 起，`full` 同时执行 mmap 跨窗、封存重开、ENOSPC 有效前缀及句柄回收，并在 Debug/R8 冷启动检查 Java/Kotlin 真实入队和同步 Flush。双环境轮转、强杀恢复和交叉读档按各自切片记录。完成 Native 测试构建后，用 `tests/native/cross-pages.ps1 -FourKb <4KB序列号> -SixteenKb <16KB序列号>` 在每端新建轮转段并传至另一端。`tests/native-delivery/verify.ps1 -Product -AllReportedAbis -Serial <模拟器序列号>` 对平台声明支持的产品 ABI 分别安装并启动 R8 宿主，使用实际加载库的 ABI 验证 Java/Kotlin/C/C++ 的共写回读。需要验收时缺少匹配设备或组件记 `BLOCKED`，实测段对齐、打包、加载或数据校验不合格记 `FAIL`。三层均有通过证据后才能将完整页面兼容性标为 `PASS`。
 
+### Native 内存专项
+
+`python tests/native/sanitize.py --serial emulator-5572 --serial emulator-5574` 用固定 NDK 给测试目标及 LZ4 加上 ASan/UBSan。每种页面环境运行队列、策略、mmap、轮转、预算、故障恢复和解析用例。解析器还对固定种子的 24,000 个 v1/v2 样本核对整段与增量校验的记录和停止偏移。运行目录保留每个二进制的 SHA-256 和原始输出。
+
 ### 收敛候选长稳
 
 `python tests/soak/run.py --offline --default emulator-5572 --encrypted emulator-5574` 使用两个独立 R8 测试宿主，默认各持续写入 86,400 秒。同一 PID 每半小时检查一次该时段的准入、顺序、同步和回读，并记录调用 p50/p95/p99、进程 CPU、Native 堆、fd 和磁盘峰值。结束后强停并换进程回读最后一个屏障。可用 `--seconds 20 --window 10` 检查脚本，也可附加 `--restart-windows` 覆盖反复重启。仅 `complete.json` 中的实际时长可以计入对应长稳验收。实体 ARM64/OEM 仍单独签收。

@@ -5,7 +5,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <fcntl.h>
-#include <fstream>
+#include "fixture_file.h"
 #include <iterator>
 #include <string>
 #include <sys/wait.h>
@@ -45,9 +45,7 @@ void child(const char* root, bool torn) {
 }
 
 std::vector<uint8_t> load(const std::string& file) {
-    std::ifstream stream(file, std::ios::binary);
-    CHECK(stream.good());
-    return {std::istreambuf_iterator<char>(stream),std::istreambuf_iterator<char>()};
+    return fixture::read(file.c_str());
 }
 void recover(bool torn) {
     char root[] = "/data/local/tmp/pebblelog-recovery-XXXXXX";
@@ -74,14 +72,14 @@ void recover(bool torn) {
     const std::string active = dir + stem + ".active";
     const auto original = load(active);
     const std::string foreign = dir + "pb-1-1-00000000000000000000000000000001.active";
-    { std::ofstream host(foreign); host << "unknown-format"; }
+    fixture::write(foreign.c_str(), "unknown-format", sizeof("unknown-format") - 1);
     const auto foreignBytes = load(foreign);
     std::string current;
     {
         SegmentStore live;
         CHECK(live.open(root, "recovery", 1024 * 1024));
         const std::string sealed = dir + stem + (torn ? ".partial.pblog" : ".pblog");
-        { std::ofstream occupied(sealed); occupied << "existing"; }
+        fixture::write(sealed.c_str(), "existing", sizeof("existing") - 1);
         const auto occupied = load(sealed);
         CHECK(live.recover().errors == 1 && load(sealed) == occupied && access(active.c_str(), F_OK) == 0);
         CHECK(unlink(sealed.c_str()) == 0);

@@ -2,7 +2,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <fstream>
+#include "fixture_file.h"
 #include <iterator>
 #include <vector>
 
@@ -215,9 +215,7 @@ void sizes(const Bytes& goldenBytes) {
 
 int main(int argc, char** argv) {
     CHECK(argc == 2);
-    std::ifstream input(argv[1], std::ios::binary);
-    CHECK(input.is_open());
-    Bytes bytes{std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
+    const Bytes bytes = fixture::read(argv[1]);
     golden(bytes);
     corrupt(bytes);
     budgets(bytes);
