@@ -31,8 +31,8 @@ jint initialize(JNIEnv* env, jclass, jbyteArray config) {
 #endif
 }
 
-jboolean openStorage(JNIEnv* env, jclass, jstring path, jint maxFileBytes, jlong maxStorageBytes, jint retentionDays, jint features, jbyteArray wrapped) {
-    char root[PATH_MAX];
+jboolean openStorage(JNIEnv* env, jclass, jstring path, jstring cachePath, jint maxFileBytes, jlong maxStorageBytes, jint retentionDays, jint features, jbyteArray wrapped) {
+    char root[PATH_MAX], cache[PATH_MAX];
     uint8_t descriptor[format::kDescriptorBytes];
     if (((features & format::kAesGcm) != 0) != (wrapped != nullptr)) return false;
     if (wrapped) {
@@ -40,8 +40,8 @@ jboolean openStorage(JNIEnv* env, jclass, jstring path, jint maxFileBytes, jlong
         env->GetByteArrayRegion(wrapped, 0, sizeof(descriptor), reinterpret_cast<jbyte*>(descriptor));
         if (env->ExceptionCheck()) { env->ExceptionClear(); return false; }
     }
-    return maxFileBytes > 0 && maxStorageBytes >= maxFileBytes && retentionDays > 0 && readPath(env, path, root) &&
-           startEngine(root, static_cast<size_t>(maxFileBytes), static_cast<uint64_t>(maxStorageBytes), retentionDays, static_cast<uint32_t>(features), wrapped ? descriptor : nullptr);
+    return maxFileBytes > 0 && maxStorageBytes >= maxFileBytes && retentionDays > 0 && readPath(env, path, root) && readPath(env, cachePath, cache) &&
+           startEngine(root, static_cast<size_t>(maxFileBytes), static_cast<uint64_t>(maxStorageBytes), retentionDays, static_cast<uint32_t>(features), wrapped ? descriptor : nullptr, cache);
 }
 
 uint64_t deadline(jlong millis) {
@@ -122,13 +122,17 @@ jlongArray statistics(JNIEnv* env, jclass) {
 const JNINativeMethod methods[] = {
     {"nativeInit", "([B)I", reinterpret_cast<void*>(initialize)},
     {"nativeConfigure", "([I[Ljava/lang/String;[I)Z", reinterpret_cast<void*>(configure)},
-    {"nativeOpen", "(Ljava/lang/String;IJII[B)Z", reinterpret_cast<void*>(openStorage)},
+    {"nativeOpen", "(Ljava/lang/String;Ljava/lang/String;IJII[B)Z", reinterpret_cast<void*>(openStorage)},
     {"nativeFlush", "(ZJ)I", reinterpret_cast<void*>(flushStorage)},
     {"nativeHookStats", "()[J", reinterpret_cast<void*>(hookStatistics)},
     {"nativeHookProbe", "(Z)Z", reinterpret_cast<void*>(probeHook)},
     {"nativeHookEnabled", "(Z)Z", reinterpret_cast<void*>(hookEnabled)},
     {"nativeStats", "()[J", reinterpret_cast<void*>(statistics)},
     {"nativeClose", "(J)I", reinterpret_cast<void*>(closeStorage)},
+    {"nativeExpireCache", "(Ljava/lang/String;Ljava/lang/String;)V", reinterpret_cast<void*>(expireStorageCache)},
+    {"nativeSetStorageLimits", "(Ljava/lang/String;[J)Z", reinterpret_cast<void*>(setStorageLimits)},
+    {"nativeReserveStorage", "(Ljava/lang/String;Ljava/lang/String;IJ)I", reinterpret_cast<void*>(reserveStorage)},
+    {"nativeStorageUsage", "(Ljava/lang/String;Ljava/lang/String;)[J", reinterpret_cast<void*>(storageUsage)},
     {"nativeLockStorage", "(Ljava/lang/String;I)I", reinterpret_cast<void*>(lockStorage)},
     {"nativeSnapshot", "(Ldev/pebblelog/internal/SnapshotVisitor;)Z", reinterpret_cast<void*>(snapshotStorage)},
     {"nativeInspect", "(Ljava/lang/String;IJLjava/lang/String;Ljava/lang/String;Ldev/pebblelog/internal/RecordVisitor;[J)Ljava/lang/String;", reinterpret_cast<void*>(inspectSegment)},

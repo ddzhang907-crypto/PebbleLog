@@ -1,5 +1,6 @@
 #include "ingress.h"
 #include "segment_store.h"
+#include "storage_budget.h"
 #include <limits.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -61,6 +62,65 @@ jmethodID member(JNIEnv* env, jobject object, const char* name, const char* sign
     return method;
 }
 }  // namespace
+
+namespace {
+struct BudgetRoots {
+    int root = -1, cache = -1;
+    ~BudgetRoots() { if (root >= 0) close(root); if (cache >= 0) close(cache); }
+    bool openBoth(JNIEnv* env, jstring privatePath, jstring cachePath) {
+        char path[PATH_MAX];
+        constexpr int flags = O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW;
+        if (!readPath(env, privatePath, path) || (root = open(path, flags)) < 0) return false;
+        return readPath(env, cachePath, path) && (cache = open(path, flags)) >= 0;
+    }
+};
+}  // namespace
+
+void expireStorageCache(JNIEnv* env, jclass, jstring root, jstring cache) {
+    BudgetRoots dirs;
+    if (dirs.openBoth(env, root, cache)) expireExportCache(dirs.root, dirs.cache);
+}
+
+jboolean setStorageLimits(JNIEnv* env, jclass, jstring root, jlongArray values) {
+    char path[PATH_MAX];
+    if (!values || env->GetArrayLength(values) != 4 || !readPath(env, root, path)) return false;
+    jlong v[4];
+    env->GetLongArrayRegion(values, 0, 4, v);
+    if (env->ExceptionCheck() || v[0] <= 0 || v[1] <= 0 || v[2] <= 0 || v[3] <= 0) return false;
+    const int fd = open(path, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
+    if (fd < 0) return false;
+    const bool ok = setDiskLimits(fd, {static_cast<uint64_t>(v[0]), static_cast<uint64_t>(v[1]),
+        static_cast<uint64_t>(v[2]), static_cast<uint64_t>(v[3])});
+    close(fd);
+    return ok;
+}
+
+jint reserveStorage(JNIEnv* env, jclass, jstring root, jstring cache, jint kind, jlong growth) {
+    BudgetRoots dirs;
+    constexpr int newExportFile = 3;
+    if (growth < 0 || (kind != static_cast<int>(DiskClass::Diagnostic) && kind != static_cast<int>(DiskClass::Export) && kind != newExportFile) ||
+        !dirs.openBoth(env, root, cache)) return -static_cast<int>(DiskReason::IoError);
+    DiskReason reason;
+    const bool create = kind == newExportFile;
+    const int fd = reserveDisk(dirs.root, dirs.cache, create ? DiskClass::Export : static_cast<DiskClass>(kind),
+                               static_cast<uint64_t>(growth), {}, &reason, create);
+    return fd >= 0 ? fd : -static_cast<int>(reason);
+}
+
+jlongArray storageUsage(JNIEnv* env, jclass, jstring root, jstring cache) {
+    BudgetRoots dirs;
+    DiskUsage usage;
+    DiskLimits limits;
+    if (!dirs.openBoth(env, root, cache) || !diskUsage(dirs.root, dirs.cache, usage, &limits)) return nullptr;
+    jlong values[11]{};
+    values[0] = static_cast<jlong>(usage.total);
+    for (int i = 0; i < static_cast<int>(DiskClass::Count); ++i) values[i + 1] = static_cast<jlong>(usage.bytes[i]);
+    values[6] = static_cast<jlong>(lastDiskReason());
+    values[7] = limits.total; values[8] = limits.diagnostic; values[9] = limits.exports; values[10] = limits.damaged;
+    const auto result = env->NewLongArray(11);
+    if (result) env->SetLongArrayRegion(result, 0, 11, values);
+    return result;
+}
 
 jint lockStorage(JNIEnv* env, jclass, jstring directory, jint kind) {
     char path[PATH_MAX];

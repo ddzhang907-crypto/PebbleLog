@@ -235,6 +235,43 @@ class CryptoRunner : Instrumentation() {
         } finally { check(guard.delete() && saved.renameTo(guard)) }
     }
 
+    private fun diskBudget() {
+        val app = targetContext
+        val previous = requireNotNull(PebbleLog.getStorageUsage(app)).budget
+        val old = dir.listFiles()?.toSet().orEmpty()
+        val cache = File(app.cacheDir, "pebblelog-exports").apply { mkdirs() }
+        val expired = File(cache, "pb-diag-" + java.util.UUID.randomUUID() + ".jsonl")
+        val unrelated = File(cache, run + ".host")
+        try {
+            check(PebbleLog.setStorageBudget(app, previous.copy(exportBytes = 512)))
+            check(!PebbleLog.setStorageBudget(app, previous.copy(damagedBytes = -1)))
+            check(PebbleLog.getStorageUsage(app)?.budget?.exportBytes == 512L)
+            expired.writeText("synthetic")
+            check(expired.setLastModified(1000))
+            unrelated.writeText("host")
+            open(false, false)
+            check(!expired.exists() && unrelated.readText() == "host")
+            check(Log.i("Budget", "a".repeat(8192)) == LogResult.ACCEPTED)
+            check(PebbleLog.close() == PebbleLog.OperationResult.COMPLETED)
+            val source = dir.listFiles()!!.single { it !in old && it.name.endsWith(".pblog") }
+            val orig = source.readBytes()
+            val denied = export(source)
+            check(denied.status == ExportStatus.IO_ERROR && denied.file == null &&
+                denied.segments.single().diagnostic == "export_limit") { denied.toString() }
+            check(source.readBytes().contentEquals(orig))
+            check(PebbleLog.getStorageUsage(app)?.lastOperation == StorageLimit.EXPORT_LIMIT)
+            check(PebbleLog.setStorageBudget(app, previous))
+            val complete = export(source)
+            check(complete.status == ExportStatus.COMPLETE && complete.segments.single().exportedRecords == 1L)
+            check(requireNotNull(complete.file).delete())
+        } finally {
+            PebbleLog.close()
+            check(PebbleLog.setStorageBudget(app, previous))
+            unrelated.delete()
+            expired.delete()
+        }
+    }
+
     private fun benchmark(report: Bundle) {
         val random = Random(202605L)
         val messages = Array(12000) { i ->
@@ -278,6 +315,7 @@ class CryptoRunner : Instrumentation() {
                 "compat" -> compatibility()
                 "security" -> security()
                 "bench" -> benchmark(report)
+                "budget" -> diskBudget()
                 else -> error("Unknown phase")
             }
             report.putString("frames", "PASS")

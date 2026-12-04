@@ -37,6 +37,10 @@ jboolean configure(JNIEnv* env, jclass, jintArray settings, jobjectArray names, 
 bool readPath(JNIEnv* env, jstring input, char (&result)[PATH_MAX]);
 jstring copyEncrypted(JNIEnv* env, jclass, jstring path, jstring stem, jstring process, jint target);
 jstring readSegment(JNIEnv* env, jclass, jstring path, jobject visitor);
+void expireStorageCache(JNIEnv*, jclass, jstring root, jstring cache);
+jboolean setStorageLimits(JNIEnv*, jclass, jstring root, jlongArray limits);
+jint reserveStorage(JNIEnv*, jclass, jstring root, jstring cache, jint kind, jlong growth);
+jlongArray storageUsage(JNIEnv*, jclass, jstring root, jstring cache);
 jint lockStorage(JNIEnv* env, jclass, jstring directory, jint kind);
 jboolean snapshotStorage(JNIEnv* env, jclass, jobject collector);
 jstring inspectSegment(JNIEnv* env, jclass, jstring path, jint fd, jlong limit, jstring stem,

@@ -21,6 +21,7 @@ SUITES = {
     "compat": ("CryptoRunner", "frames", ("create", "read", "compat")),
     "security": ("CryptoRunner", "frames", ("create", "read", "security")),
     "bench": ("CryptoRunner", "frames", ("bench",)),
+    "budget": ("CryptoRunner", "frames", ("budget",)),
     "crash": ("DiagnosticRunner", "diagnostics", ("crash",)),
     "watchdog": ("DiagnosticRunner", "diagnostics", ("watchdog",)),
     "history": ("DiagnosticRunner", "diagnostics", ("history",)),
@@ -94,7 +95,7 @@ def main():
             lines = device("logcat", "-d", "-s", "PebbleHook:I")
             for marker in ("/off", "/java-", "/ndk", "/sdk", "/c", "/disabled"):
                 assert sum(folder.name + marker in line for line in lines.splitlines()) == 1, marker
-        if label == "frames" and args.suite != "bench":
+        if label == "frames" and args.suite not in ("bench", "budget"):
             lines = device("logcat", "-d", "-s", "PebbleSec:I")
             assert folder.name + "/control" in lines and folder.name + "/private/" not in lines
         print(f"{serial} API {api} PASS {args.suite}", flush=True)

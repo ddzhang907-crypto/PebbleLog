@@ -112,6 +112,7 @@ void recover(bool torn) {
     CHECK(unlink(current.c_str()) == 0 && unlink(foreign.c_str()) == 0);
     CHECK(unlink((dir + kSegmentLockName).c_str()) == 0 && rmdir(dir.c_str()) == 0);
     CHECK(unlink((std::string(root) + "/" + kRetentionLockName).c_str()) == 0 || errno == ENOENT);
+    CHECK(unlink((std::string(root) + "/.pebblelog-budget.lock").c_str()) == 0 || errno == ENOENT);
     CHECK(rmdir((std::string(root) + "/pebblelog").c_str()) == 0 && rmdir(root) == 0);
 }
 }  // namespace

@@ -16,7 +16,7 @@ import java.util.zip.CRC32
 import javax.crypto.Cipher
 import org.json.JSONObject
 
-internal class DiagnosticJournal(app: Context, encrypted: Boolean) : Closeable {
+internal class DiagnosticJournal(private val app: Context, encrypted: Boolean) : Closeable {
     val process = processName(app)
     val started = System.currentTimeMillis()
     private val sequence = AtomicLong()
@@ -63,12 +63,14 @@ internal class DiagnosticJournal(app: Context, encrypted: Boolean) : Closeable {
         }
         val temp = File.createTempFile(".pbd-", ".pending", dir)
         try {
-            FileOutputStream(temp).use { out ->
-                out.write(header)
-                out.write(payload)
-                val crc = CRC32().apply { update(header); update(payload) }.value.toInt()
-                out.write(ByteBuffer.allocate(4).putInt(crc).array())
-                out.fd.sync()
+            BudgetOutput.reserve(app, BudgetOutput.DIAGNOSTIC, (header.size + payload.size + 4).toLong()) {
+                FileOutputStream(temp).use { out ->
+                    out.write(header)
+                    out.write(payload)
+                    val crc = CRC32().apply { update(header); update(payload) }.value.toInt()
+                    out.write(ByteBuffer.allocate(4).putInt(crc).array())
+                    out.fd.sync()
+                }
             }
             if (!temp.renameTo(output)) throw IOException("diagnostic_publish")
         } finally { temp.delete() }
@@ -79,12 +81,10 @@ internal class DiagnosticJournal(app: Context, encrypted: Boolean) : Closeable {
     private fun prune() {
         val files = dir.listFiles() ?: return
         val now = System.currentTimeMillis()
-        var size = 0L
         var count = 0
         for (file in files.sortedByDescending { it.name }) {
             if (NAME.matches(file.name)) {
-                size += file.length()
-                if (++count > 32 || size > 8L * 1024 * 1024 || now - file.lastModified() > 7L * 86400000) file.delete()
+                if (++count > 32 || now - file.lastModified() > 7L * 86400000) file.delete()
             } else if (file.name.startsWith(".pbd-") && file.name.endsWith(".pending") &&
                 now - file.lastModified() > 86400000L) file.delete()
         }

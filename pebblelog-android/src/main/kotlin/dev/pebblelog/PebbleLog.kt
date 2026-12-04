@@ -135,7 +135,7 @@ object PebbleLog {
                 val root = app.noBackupFilesDir
                 val descriptor = if (config.options.encryption) FrameCrypto.begin(root) else null
                 val features = (if (config.options.compression) 1 else 0) or (if (descriptor != null) 2 else 0)
-                if (NativeBridge.nativeOpen(root.absolutePath, config.options.fileSize, config.options.storageSize,
+                if (NativeBridge.nativeOpen(root.absolutePath, app.cacheDir.absolutePath, config.options.fileSize, config.options.storageSize,
                         config.options.days, features, descriptor)) InitResult.READY else InitResult.STORAGE_FAILED
             } catch (_: FrameKeyException) {
                 InitResult.ENCRYPTION_UNAVAILABLE
@@ -199,6 +199,31 @@ object PebbleLog {
     @JvmStatic
     fun exportLogs(context: Context, config: ExportConfig, callback: ExportCallback): Boolean =
         Exporter.start(context.applicationContext, config, callback)
+
+    /** Replaces the shared disk limits atomically. Call on a worker thread. */
+    @JvmStatic
+    fun setStorageBudget(context: Context, budget: StorageBudget): Boolean {
+        if (Looper.myLooper() == Looper.getMainLooper()) return false
+        return try {
+            System.loadLibrary("pebblelog")
+            NativeBridge.nativeSetStorageLimits(context.applicationContext.noBackupFilesDir.absolutePath,
+                longArrayOf(budget.totalBytes, budget.diagnosticBytes, budget.exportBytes, budget.damagedBytes))
+        } catch (_: LinkageError) { false }
+    }
+
+    /** Takes a filesystem inventory on the calling worker thread. */
+    @JvmStatic
+    fun getStorageUsage(context: Context): StorageUsage? {
+        if (Looper.myLooper() == Looper.getMainLooper()) return null
+        return try {
+            System.loadLibrary("pebblelog")
+            val app = context.applicationContext
+            NativeBridge.nativeStorageUsage(app.noBackupFilesDir.absolutePath, app.cacheDir.absolutePath)?.let {
+                StorageUsage(it[0], it[1], it[2], it[3], it[4], it[5], StorageLimit.from(it[6].toInt()),
+                    StorageBudget(it[7], it[8], it[9], it[10]))
+            }
+        } catch (_: LinkageError) { null }
+    }
 
     @JvmStatic
     fun getStatistics(): Statistics? = try {

@@ -14,6 +14,7 @@ constexpr char kRetentionLockName[] = ".pebblelog-retention.lock";
 // Each caller obtains its own open description. Close the returned fd to release the lock.
 int lockSegmentNames(int dir, bool exclusive);
 int lockRetention(int privateRoot, bool cleanup);
+int lockStorageFile(int dir, const char* name, int operation);
 bool segmentStem(const format::FileInfo& info, char* output, size_t capacity);
 bool matchesSegment(const format::FileInfo& file, const char* stem, const char* process);
 bool publishSegment(int dir, int file, const char* active, const char* sealed);

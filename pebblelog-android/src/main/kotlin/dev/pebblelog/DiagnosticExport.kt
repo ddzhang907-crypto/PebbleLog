@@ -4,6 +4,7 @@ import android.content.Context
 import dev.pebblelog.internal.DiagnosticJournal
 import dev.pebblelog.internal.FrameKeyException
 import dev.pebblelog.internal.StorageLease
+import dev.pebblelog.internal.BudgetOutput
 import java.io.File
 import java.io.IOException
 import java.util.PriorityQueue
@@ -26,7 +27,6 @@ fun interface DiagnosticExportCallback { fun onComplete(result: DiagnosticExport
 
 internal object DiagnosticExporter {
     private val busy = AtomicBoolean()
-    private val outputName = Regex("pb-diag-[0-9a-f-]{36}\\.(jsonl|pending)")
     private val order = compareBy<JSONObject>({ it.getLong("wallMillis") }, { it.getLong("sequence") }, { it.getString("fileId") })
 
     fun start(app: Context, cfg: DiagnosticExportConfig, callback: DiagnosticExportCallback): Boolean {
@@ -34,7 +34,7 @@ internal object DiagnosticExporter {
         try {
             Thread({
                 val result = try {
-                    StorageLease.export(app.noBackupFilesDir)?.use { export(app, cfg) }
+                    StorageLease.export(app)?.use { export(app, cfg) }
                         ?: DiagnosticExportResult(ExportStatus.IO_ERROR, null,
                             issues = listOf(DiagnosticIssue(null, "export_lock_failed")))
                 }
@@ -78,17 +78,15 @@ internal object DiagnosticExporter {
         val dest = File(app.cacheDir, "pebblelog-exports")
         if (dest.canonicalFile != File(app.cacheDir.canonicalFile, dest.name) || (!dest.isDirectory && !dest.mkdir()))
             throw IOException("cache_directory")
-        val expiry = System.currentTimeMillis() - 86400000L
-        dest.listFiles()?.filter { outputName.matches(it.name) && it.lastModified() < expiry }?.forEach { it.delete() }
         val stem = "pb-diag-" + UUID.randomUUID()
         val temp = File(dest, stem + ".pending")
         val output = File(dest, stem + ".jsonl")
         var emitted = 0
         var omitted = 0
         var incomplete = false
-        if (!temp.createNewFile()) throw IOException("cache_create")
+        if (!BudgetOutput.createExport(app, temp)) throw IOException("cache_create")
         try {
-            temp.bufferedWriter(Charsets.UTF_8).use { writer ->
+            BudgetOutput.text(app, temp).use { writer ->
                 for (file in files) {
                     val event = try { DiagnosticJournal.read(file) }
                     catch (e: FrameKeyException) {

@@ -6,6 +6,8 @@ import android.os.ParcelFileDescriptor
 import dev.pebblelog.internal.NativeBridge
 import dev.pebblelog.internal.RecordVisitor
 import dev.pebblelog.internal.StorageLease
+import dev.pebblelog.internal.BudgetExceeded
+import dev.pebblelog.internal.BudgetOutput
 import java.io.File
 import java.io.IOException
 import java.util.UUID
@@ -33,8 +35,9 @@ data class ExportResult(val request: ExportConfig, val status: ExportStatus, val
                         val segments: List<SegmentCoverage>)
 fun interface ExportCallback { fun onComplete(result: ExportResult) }
 
-internal fun exportFailure(e: Exception): String = when (e.message) {
-    "cache_directory", "cache_create", "cache_publish", "source_directory" -> e.message!!
+internal fun exportFailure(e: Exception): String = when {
+    e is BudgetExceeded -> e.limit.name.lowercase()
+    e.message in setOf("cache_directory", "cache_create", "cache_publish", "source_directory") -> e.message!!
     else -> "export_io_failed"
 }
 
@@ -42,14 +45,13 @@ internal object Exporter {
     private val running = AtomicBoolean()
     private val idPattern = Regex("[0-9a-f]{32}")
     private val segment = Regex("""(pb--?\d+-\d+-([0-9a-f]{32}))\.(active|partial\.pblog|pblog)""")
-    private val exportName = Regex("""pb-export-[0-9a-f-]{36}\.(pending|txt|jsonl|pblog)""")
 
     fun start(context: Context, config: ExportConfig, callback: ExportCallback): Boolean {
         if (!running.compareAndSet(false, true)) return false
         try {
             Thread({
                 val result = try {
-                    StorageLease.export(context.noBackupFilesDir)?.use { export(context, config) }
+                    StorageLease.export(context)?.use { export(context, config) }
                         ?: ExportResult(config, ExportStatus.IO_ERROR, null,
                             listOf(SegmentCoverage(config.process, config.fileId, "export_lock_failed")))
                 }
@@ -84,18 +86,14 @@ internal object Exporter {
         val destination = File(app.cacheDir, "pebblelog-exports")
         if (destination.canonicalFile != File(app.cacheDir.canonicalFile, destination.name) ||
             (!destination.isDirectory && !destination.mkdir())) throw IOException("cache_directory")
-        val expiry = System.currentTimeMillis() - 24L * 60 * 60 * 1000
-        destination.listFiles()?.forEach {
-            if (exportName.matches(it.name) && it.lastModified() < expiry && it.isFile) it.delete()
-        }
         val stem = "pb-export-" + UUID.randomUUID()
-        if (cfg.format == ExportFormat.ENCRYPTED_ORIGINAL) return copyOriginal(root, destination, stem, cfg)
+        if (cfg.format == ExportFormat.ENCRYPTED_ORIGINAL) return copyOriginal(app, root, destination, stem, cfg)
         val partial = File(destination, "$stem.pending")
         val output = File(destination, stem + if (cfg.format == ExportFormat.JSONL) ".jsonl" else ".txt")
-        if (!partial.createNewFile()) throw IOException("cache_create")
+        if (!BudgetOutput.createExport(app, partial)) throw IOException("cache_create")
         val coverage: List<SegmentCoverage>
         try {
-            coverage = partial.bufferedWriter(Charsets.UTF_8).use { writer ->
+            coverage = BudgetOutput.text(app, partial).use { writer ->
                 visitRows(root, cfg) { line -> writer.write(line); writer.write("\n") }
             }
             if (!partial.renameTo(output)) throw IOException("cache_publish")
@@ -133,7 +131,7 @@ internal object Exporter {
         return coverage
     }
 
-    private fun copyOriginal(root: File, dest: File, stem: String, cfg: ExportConfig): ExportResult {
+    private fun copyOriginal(app: Context, root: File, dest: File, stem: String, cfg: ExportConfig): ExportResult {
         val process = requireNotNull(cfg.process)
         val id = requireNotNull(cfg.fileId)
         fun unavailable(reason: String) = ExportResult(cfg, ExportStatus.PARTIAL, null,
@@ -151,10 +149,13 @@ internal object Exporter {
         if (match.groupValues[3] == "active") return unavailable("not_sealed")
         val temp = File(dest, stem + ".pending")
         val output = File(dest, stem + ".pblog")
-        if (!temp.createNewFile()) throw IOException("cache_create")
+        if (!BudgetOutput.createExport(app, temp)) throw IOException("cache_create")
         try {
-            val result = ParcelFileDescriptor.open(temp, ParcelFileDescriptor.MODE_WRITE_ONLY).use {
-                NativeBridge.nativeCopyEncrypted(File(dir, match.value).absolutePath, match.groupValues[1], process, it.fd)
+            val source = File(dir, match.value)
+            val result = BudgetOutput.reserve(app, BudgetOutput.EXPORT, source.length()) {
+                ParcelFileDescriptor.open(temp, ParcelFileDescriptor.MODE_WRITE_ONLY).use {
+                    NativeBridge.nativeCopyEncrypted(source.absolutePath, match.groupValues[1], process, it.fd)
+                }
             }
             if (result != "copied_encrypted") return unavailable(result)
             if (!temp.renameTo(output)) throw IOException("cache_publish")

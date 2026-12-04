@@ -1,5 +1,6 @@
 #include "segment_store.h"
 #include "retention.h"
+#include "storage_budget.h"
 #include <stdlib.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -75,10 +76,11 @@ SegmentStore::~SegmentStore() {
     if (fd_ >= 0) ::close(fd_);
     if (dir_ >= 0) ::close(dir_);
     if (root_ >= 0) ::close(root_);
+    if (cache_ >= 0) ::close(cache_);
     pthread_mutex_destroy(&files_);
 }
 
-bool SegmentStore::open(const char* root, const char* process, size_t maxBytes, uint64_t storageLimit, uint32_t days, uint32_t features, const uint8_t* descriptor) {
+bool SegmentStore::open(const char* root, const char* process, size_t maxBytes, uint64_t storageLimit, uint32_t days, uint32_t features, const uint8_t* descriptor, const char* cachePath) {
     const long page = sysconf(_SC_PAGESIZE);
     const bool encrypted = (features & format::kAesGcm) != 0;
     const size_t encryptionOverhead = encrypted ? format::kDescriptorBytes + format::kNonceBytes + format::kAuthBytes : 0;
@@ -98,11 +100,19 @@ bool SegmentStore::open(const char* root, const char* process, size_t maxBytes, 
     cleanupDue_ = true;
     root_ = ::open(root, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
     if (root_ < 0) return false;
+    if (cachePath) {
+        cache_ = ::open(cachePath, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+        if (cache_ < 0) return false;
+    }
+    expireExportCache(root_, cache_);
     const int app = directory(root_, "pebblelog");
     if (app < 0) return false;
     dir_ = directory(app, processDir);
     ::close(app);
     if (dir_ < 0) return false;
+    const int preflight = reserveDisk(root_, cache_, DiskClass::Log, window_);
+    if (preflight < 0) return false;
+    ::close(preflight);
     return createSegment(1, 1);
 }
 
@@ -129,7 +139,17 @@ bool SegmentStore::createSegment(uint64_t first, uint64_t frame) {
     fd_ = openat(dir_, active_, O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0600);
     const bool opened = fd_ >= 0 && flock(fd_, LOCK_EX | LOCK_NB) == 0;
     ::close(guard);
-    return opened && append(header_, headerSize_);
+    if (opened && append(header_, headerSize_)) return true;
+    if (fd_ >= 0) {
+        // A rejected first reservation must not leave an empty active file on every restart.
+        const int names = lockSegmentNames(dir_, true);
+        struct stat own{}, named{};
+        if (names >= 0 && fstat(fd_, &own) == 0 && own.st_size == 0 &&
+            fstatat(dir_, active_, &named, AT_SYMLINK_NOFOLLOW) == 0 &&
+            named.st_dev == own.st_dev && named.st_ino == own.st_ino) unlinkat(dir_, active_, 0);
+        if (names >= 0) ::close(names);
+    }
+    return false;
 }
 
 RecoveryReport SegmentStore::recover(CancelRecovery cancel, void* context) const {
@@ -149,6 +169,12 @@ bool SegmentStore::mapWindow() {
     base_ = used_ / window_ * window_;
     const size_t left = max_ - base_;
     const size_t n = left < window_ ? left : window_;
+    struct stat st{};
+    if (fstat(fd_, &st) != 0 || st.st_size < 0) return false;
+    const size_t end = base_ + n;
+    const uint64_t growth = end > static_cast<uint64_t>(st.st_size) ? end - st.st_size : 0;
+    const int budget = reserveDisk(root_, cache_, DiskClass::Log, growth);
+    if (budget < 0) return false;
     int error;
     do {
 #ifdef PEBBLELOG_STORE_TEST
@@ -157,7 +183,8 @@ bool SegmentStore::mapWindow() {
         error = posix_fallocate(fd_, base_, n);
 #endif
     } while (error == EINTR);
-    if (error != 0) { errno = error; return false; }
+    ::close(budget);
+    if (error != 0) { reportDiskError(error); errno = error; return false; }
     void* mapping = mmap(nullptr, n, PROT_READ | PROT_WRITE, MAP_SHARED, fd_, base_);
     if (mapping == MAP_FAILED) return false;
     map_ = static_cast<uint8_t*>(mapping);

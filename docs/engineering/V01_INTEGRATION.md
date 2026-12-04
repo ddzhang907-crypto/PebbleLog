@@ -35,6 +35,8 @@ val accepted = PebbleLog.exportLogs(context, ExportConfig(process = context.pack
 
 `accepted == false` 表示请求未受理。导出支持时间闭区间、进程、文件 ID，以及 JSONL 或文本。其他进程的活跃段列为范围未知，损坏段提供最后已验偏移。宿主决定何时分享、删除导出文件。v0.1 段、可选 Logcat 和可读导出都可能保留输入原文，宿主应先剔除凭据与个人信息。[桌面解码与诊断](../../tools/pebblelog-cli/README.md)
 
+在工作线程调用 `PebbleLog.getStorageUsage(context)` 可查总量、五类占用和最近空间状态。可用 `PebbleLog.setStorageBudget(context, StorageBudget())` 设置或恢复跨进程默认值。一个进程的单段 8 MiB、日志留存 64 MiB 仍由 `Config.Builder` 调整。用户正在导出或未知原件占满预算时，查看 `TOTAL_LIMIT`、`DAMAGED_LIMIT`、`EXPORT_LIMIT` 等原因，释放空间后重试。
+
 ## 验收范围
 
 | 结果 | 项目 |

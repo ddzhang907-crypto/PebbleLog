@@ -78,7 +78,9 @@ void recoverFile(int dir, int fd, const char* name, const char* process, Recover
     else if (intact) ++report.recovered;
     else ++report.partial;
 }
-int lockFile(int dir, const char* name, int operation) {
+}  // namespace
+
+int lockStorageFile(int dir, const char* name, int operation) {
     const int fd = openat(dir, name, O_RDWR | O_CREAT | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC, 0600);
     if (fd < 0) return -1;
     struct stat st{};
@@ -94,14 +96,13 @@ int lockFile(int dir, const char* name, int operation) {
     errno = error;
     return -1;
 }
-}  // namespace
 
 int lockSegmentNames(int dir, bool exclusive) {
-    return lockFile(dir, kSegmentLockName, exclusive ? LOCK_EX : LOCK_SH);
+    return lockStorageFile(dir, kSegmentLockName, exclusive ? LOCK_EX : LOCK_SH);
 }
 
 int lockRetention(int privateRoot, bool cleanup) {
-    return lockFile(privateRoot, kRetentionLockName, cleanup ? (LOCK_EX | LOCK_NB) : LOCK_SH);
+    return lockStorageFile(privateRoot, kRetentionLockName, cleanup ? (LOCK_EX | LOCK_NB) : LOCK_SH);
 }
 
 bool segmentStem(const format::FileInfo& file, char* output, size_t capacity) {

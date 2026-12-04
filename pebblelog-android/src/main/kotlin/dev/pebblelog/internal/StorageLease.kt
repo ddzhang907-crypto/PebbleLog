@@ -1,5 +1,6 @@
 package dev.pebblelog.internal
 
+import android.content.Context
 import android.os.ParcelFileDescriptor
 import java.io.File
 
@@ -14,7 +15,11 @@ internal object StorageLease {
         return if (fd < 0) null else ParcelFileDescriptor.adoptFd(fd)
     }
 
-    fun export(privateRoot: File) = acquire(privateRoot, EXPORT)
+    fun export(app: Context): ParcelFileDescriptor? {
+        System.loadLibrary("pebblelog")
+        NativeBridge.nativeExpireCache(app.noBackupFilesDir.absolutePath, app.cacheDir.absolutePath)
+        return acquire(app.noBackupFilesDir, EXPORT)
+    }
     fun cleanup(privateRoot: File) = acquire(privateRoot, CLEANUP)
     fun list(directory: File): Array<String>? = acquire(directory, NAMES)?.use { directory.list() }
 }

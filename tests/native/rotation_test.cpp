@@ -151,6 +151,7 @@ int main() {
     CHECK(names(directory(root, "two"), ".pblog").size() == 2);
     for (const char* p : {"one","two","failed"}) removeFixture(directory(root,p));
     CHECK(unlink((std::string(root) + "/" + kRetentionLockName).c_str()) == 0 || errno == ENOENT);
+    CHECK(unlink((std::string(root) + "/.pebblelog-budget.lock").c_str()) == 0 || errno == ENOENT);
     CHECK(rmdir((std::string(root) + "/pebblelog").c_str()) == 0 && rmdir(root) == 0);
     std::puts("PASS rotation: two real processes, whole frames, pending fd durability, old fd failure, quota, expiry, identity");
 }
