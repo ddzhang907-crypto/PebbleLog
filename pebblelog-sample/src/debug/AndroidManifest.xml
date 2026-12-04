@@ -1,4 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <instrumentation android:name=".CorpusRunner" android:targetPackage="dev.pebblelog.sample" />
     <application>
         <provider android:name=".ExportFixtureProvider" android:authorities="dev.pebblelog.sample.exportfixture"
             android:process=":exportFixture" android:exported="false" />

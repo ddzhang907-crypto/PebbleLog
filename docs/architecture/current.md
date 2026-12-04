@@ -23,6 +23,7 @@ flowchart LR
     Writer --> Store["私有 mmap 段"]
     Store -->|"本进程固定前缀 / 其他进程封存段"| Parser["共享 C++ Parser"]
     Parser --> Export["私有缓存 · 文本或 JSONL"]
+    Parser --> Desktop["桌面 CLI · 文本、JSONL 或校验"]
     Encode -->|"contract 构建"| Capture["有界测试队列"]
     Host --> Smoke["NativeSmoke"]
     Smoke -->|"同一共享库"| Probe["ABI、系统页大小、整数运算"]
@@ -69,6 +70,10 @@ flowchart LR
 后台线程在新会话就绪后扫描同一进程目录。只有能取得独占写锁，且文件名、进程名、随机 ID 与有效头相符的 `.active` 段可恢复。扫描按帧或 64 KiB 零尾分步进行，每 5 毫秒检查让出 CPU 的时机。完整段裁去已验证的空尾后封存。坏尾以 `.partial.pblog` 保存原字节，Parser 可返回有效前缀及确切停止原因。封存时在目录锁内核对文件身份与目标名称，以 `renameat` 改名并同步目录。[恢复实现](../../pebblelog-android/src/main/cpp/recovery.cpp)
 
 Writer 默认每秒异步封帧。同步 Flush 和最终关闭分别以实际系统同步结果推进水位。关闭超时会保留句柄，在后台完成剩余工作。`getStatistics()` 可查询四个序号水位、分级满载、恢复及关闭状态。两种页大小均已验证同步后强杀、帧内强杀、目标文件冲突、未知文件和占用写锁的段。[强杀测试](../../tests/native/recovery_test.cpp)
+
+## 桌面解码
+
+`tools/pebblelog-cli` 用 CMake 编译同一 `format.cpp`，按文件的只读映射解析。UTF-8 记录写入标准输出，诊断、已验证偏移和条数写入标准错误。Windows 使用宽字符路径。正常、大帧、截断、未知版本和错误校验的五个样本在 Windows CLI、Android 宿主导出和重启恢复三条入口联验。[构建和用法](../../tools/pebblelog-cli/README.md)
 
 ## 只读导出
 
