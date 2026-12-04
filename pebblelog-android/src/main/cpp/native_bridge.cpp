@@ -1,13 +1,13 @@
 #include "ingress.h"
+#include "engine.h"
 
 namespace pebblelog {
 namespace {
 
-constexpr uint32_t kMaxMessageBytes = 256 * 1024;
 uint32_t messageLimit = 0;
 
 jint initialize(JNIEnv* env, jclass, jbyteArray config) {
-    constexpr jint engineNotReady = 1, invalidConfig = 2;
+    constexpr jint invalidConfig = 2;
     if (config == nullptr || env->GetArrayLength(config) != 4) return invalidConfig;
     jbyte bytes[4];
     env->GetByteArrayRegion(config, 0, 4, bytes);
@@ -21,16 +21,33 @@ jint initialize(JNIEnv* env, jclass, jbyteArray config) {
     }
     if (limit != kMaxMessageBytes) return invalidConfig;
     __atomic_store_n(&messageLimit, limit, __ATOMIC_RELEASE);
-    // The bridge is configured. READY requires a running Writer and usable storage.
-    return engineNotReady;
+#ifdef PEBBLELOG_CONTRACT_TEST
+    return 1;  // In-memory contract receiver.
+#else
+    return 3;  // Ask Kotlin to open storage on a background thread.
+#endif
 }
 
-using Receiver = jint (*)(jint, jint, Utf8Text&, Utf8Text&);
-#ifdef PEBBLELOG_CONTRACT_TEST
-constexpr Receiver receiver = capture;
-#else
-constexpr Receiver receiver = nullptr;
-#endif
+jboolean openStorage(JNIEnv* env, jclass, jstring path, jint maxFileBytes) {
+    char root[PATH_MAX];
+    return maxFileBytes > 0 && readPath(env, path, root) &&
+           startEngine(root, static_cast<size_t>(maxFileBytes));
+}
+
+uint64_t deadline(jlong millis) {
+    const uint64_t now = monotonicNanos();
+    if (millis <= 0) return now;
+    const auto duration = static_cast<uint64_t>(millis);
+    return duration > (UINT64_MAX - now) / 1000000 ? UINT64_MAX : now + duration * 1000000;
+}
+
+jint flushStorage(JNIEnv*, jclass, jboolean synchronous, jlong timeout) {
+    return static_cast<jint>(flushEngine(synchronous, deadline(timeout)));
+}
+
+jint closeStorage(JNIEnv*, jclass, jlong timeout) {
+    return static_cast<jint>(closeEngine(deadline(timeout)));
+}
 
 jint write(JNIEnv* env, jclass, jint priority, jstring tag, jstring message, jint source) {
     constexpr jint debug = 3, javaSource = 1;
@@ -38,16 +55,27 @@ jint write(JNIEnv* env, jclass, jint priority, jstring tag, jstring message, jin
         env->GetStringLength(tag) == 0) return kInvalidArgument;
     const uint32_t limit = __atomic_load_n(&messageLimit, __ATOMIC_ACQUIRE);
     if (limit == 0) return kNotReady;
-    if (receiver == nullptr) return kUnavailable;
 
     Utf8Text encodedTag, encodedMessage;
-    if (!encodeUtf8(env, tag, SIZE_MAX, encodedTag) ||
+    if (!encodeUtf8(env, tag, kMaxTagBytes, encodedTag) ||
         !encodeUtf8(env, message, limit, encodedMessage)) return kUnavailable;
-    return receiver(priority, source, encodedTag, encodedMessage);
+    if (encodedTag.truncated) return kInvalidArgument;
+#ifdef PEBBLELOG_CONTRACT_TEST
+    return capture(priority, source, encodedTag, encodedMessage);
+#else
+    const uint16_t flags = (encodedMessage.truncated ? kTruncated : 0) |
+                           (encodedTag.replaced || encodedMessage.replaced ? kReplaced : 0);
+    return writeEngine(priority, source, flags, encodedTag.data, encodedTag.size,
+                       encodedMessage.data, encodedMessage.size);
+#endif
 }
 
 const JNINativeMethod methods[] = {
     {"nativeInit", "([B)I", reinterpret_cast<void*>(initialize)},
+    {"nativeOpen", "(Ljava/lang/String;I)Z", reinterpret_cast<void*>(openStorage)},
+    {"nativeFlush", "(ZJ)I", reinterpret_cast<void*>(flushStorage)},
+    {"nativeClose", "(J)I", reinterpret_cast<void*>(closeStorage)},
+    {"nativeReadSegment", "(Ljava/lang/String;Ldev/pebblelog/internal/RecordVisitor;)Ljava/lang/String;", reinterpret_cast<void*>(readSegment)},
     {"nativeWrite", "(ILjava/lang/String;Ljava/lang/String;I)I", reinterpret_cast<void*>(write)},
 };
 

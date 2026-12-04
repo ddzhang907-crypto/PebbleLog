@@ -216,9 +216,13 @@ void WriterQueue::consume() {
             stats_.queuedBytes -= item.record.tagSize + item.record.messageSize;
             pthread_mutex_unlock(&mutex_);
             const bool ok = healthy && sink_.write(sink_.context, item.record);
+            const uint64_t stored = ok && sink_.committed ? sink_.committed(sink_.context) : item.record.sequence;
             free(item.storage);
             pthread_mutex_lock(&mutex_);
-            if (ok) stats_.written = item.record.sequence;
+            if (ok) {
+                stats_.written = stored;
+                if (sink_.committed) stats_.committed = stored;
+            }
             else stats_.failed = true;
         } else {
             auto& control = controls_[item.control];
@@ -228,7 +232,7 @@ void WriterQueue::consume() {
             const bool ok = healthy && sink_.flush(sink_.context, target, sync);
             pthread_mutex_lock(&mutex_);
             if (ok) {
-                stats_.committed = target;
+                stats_.written = stats_.committed = target;
                 if (sync) stats_.synced = target;
             } else {
                 stats_.failed = true;
@@ -243,9 +247,10 @@ void WriterQueue::consume() {
     const uint64_t target = stats_.accepted;
     const bool healthy = !stats_.failed;
     pthread_mutex_unlock(&mutex_);
-    const bool ok = healthy && sink_.flush(sink_.context, target, true);
+    const bool ok = healthy && (sink_.finish ? sink_.finish(sink_.context, target) :
+                                sink_.flush(sink_.context, target, true));
     pthread_mutex_lock(&mutex_);
-    if (ok) stats_.synced = stats_.committed = target;
+    if (ok) stats_.written = stats_.synced = stats_.committed = target;
     else stats_.failed = true;
     stopped_ = true;
     pthread_cond_broadcast(&changed_);

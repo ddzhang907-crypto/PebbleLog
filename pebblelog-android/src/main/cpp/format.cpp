@@ -249,6 +249,7 @@ bool FrameBatch::seal(AcceptFrame accept, void* context) {
     put32(tail, crc32c(p, kFrameHeader + payload_));
     memcpy(tail + 4, "CMIT", 4);
     if (!accept(context, p, kFrameHeader + payload_ + kFrameTail)) return false;
+    sealed_ = last_;
     payload_ = count_ = 0;
     ++frame_;
     return true;

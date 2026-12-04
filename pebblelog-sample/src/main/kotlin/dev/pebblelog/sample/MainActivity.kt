@@ -3,6 +3,7 @@ package dev.pebblelog.sample
 import android.app.Activity
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.system.Os
 import android.system.OsConstants
 import android.util.Log
@@ -16,12 +17,7 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         val before = ProductLog.d("Sample", "before init")
         val init = PebbleLog.init(this, PebbleLog.Config.Builder().build())
-        val kotlinWrite = ProductLog.d("Sample", "Kotlin")
-        val javaInit = JavaInteropProbe.initialize(this)
-        val javaWrite = JavaInteropProbe.write("Sample", "Java")
-        val invalid = JavaInteropProbe.write(null, "invalid tag")
-        val ingress = "pre=$before init=$init javaInit=$javaInit kotlin=$kotlinWrite java=$javaWrite invalid=$invalid"
-        Log.i("PebbleLogIngress", ingress)
+        val app = applicationContext
         val result = try {
             val build = NativeSmoke.buildInfo()
             val pageSize = NativeSmoke.pageSize()
@@ -36,6 +32,20 @@ class MainActivity : Activity() {
             "FAIL ${error.javaClass.simpleName}: ${error.message}"
         }
         Log.i("PebbleLogSmoke", result)
-        setContentView(TextView(this).apply { text = "$result\n$ingress" })
+        val output = TextView(this).apply { text = "$result\n$init" }
+        setContentView(output)
+        Thread({
+            val deadline = SystemClock.elapsedRealtime() + 5000
+            while (PebbleLog.getInitializationResult() == PebbleLog.InitResult.ENGINE_NOT_READY &&
+                SystemClock.elapsedRealtime() < deadline) Thread.sleep(10)
+            val javaInit = JavaInteropProbe.initialize(app)
+            val kotlinWrite = ProductLog.d("Sample", "Kotlin")
+            val javaWrite = JavaInteropProbe.write("Sample", "Java")
+            val invalid = JavaInteropProbe.write(null, "invalid tag")
+            val flush = PebbleLog.flush(true, 5000)
+            val ingress = "pre=$before init=$javaInit kotlin=$kotlinWrite java=$javaWrite invalid=$invalid flush=$flush"
+            Log.i("PebbleLogIngress", ingress)
+            runOnUiThread { if (!isDestroyed) output.text = "$result\n$ingress" }
+        }, "PebbleLog-sample").start()
     }
 }

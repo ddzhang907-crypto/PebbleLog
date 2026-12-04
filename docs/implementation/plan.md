@@ -114,7 +114,7 @@ Only after local scripts are stable:
 | [x] V01-02　混合 Native 宿主交付评估 | H2-02 已归档的 AAR 和 ABI 基线、ADR-0002 | 共加载宿主已有 C++ 共享库和候选 AAR。分别比较无 STL、静态、共享运行库，以及 Prefab 和显式头文件/CMake 接入。核对实际编译、链接、调用、三 ABI 的 `DT_NEEDED` 与导出符号、重复打包、ELF/APK 对齐和 Release 体积差。已据矩阵选择无 STL 与 Prefab，保留显式接入方法。[ADR-0005](../adr/0005-native-delivery.md) |
 | [x] V01-03　单 FIFO、Writer 与背压 | V01-02 的运行库评估、ADR-0003 | 多生产者和单 Writer 下分别耗尽普通记录数和字节数额度。交错投递 INFO、WARN、DEBUG、ERROR，验证 WARN 及以上能使用预留、绝对满载返回 `QUEUE_FULL`，所有 `ACCEPTED` 序号保持 FIFO。覆盖 Writer 异常，并按下表验证并发入队和控制槽饱和。 |
 | [x] V01-04　版本化 Frame 和可移植 C++ Parser | ADR-0004，定稿 v1 字段与校验字节样本 | Writer 使用 64 KiB 批次目标。测试 64 KiB 两侧、128 KiB、256 KiB 及超限 Emoji，核对单记录大帧、UTF-8 字符边界和截断标志。桌面与 Android 使用同一 Parser 读固定样本，校验未知版本、伪造长度、半帧、中段损坏及最后完整偏移。 |
-| [ ] V01-05　单进程写入、重开和回读 | V01-01、03、04，验证空间预留及映射方案 | 将真实 Writer 接到应用私有目录的 mmap 段。Java、Kotlin 各写一条已知日志，关闭重开后以共享 Parser 逐字段比对。验证跨窗、大记录、扩展失败和资源释放，调用线程无磁盘写入。 |
+| [x] V01-05　单进程写入、重开和回读 | V01-01、03、04，验证空间预留及映射方案 | 将真实 Writer 接到应用私有目录的 mmap 段。Java、Kotlin 各写一条已知日志，关闭重开后以共享 Parser 逐字段比对。验证跨窗、大记录、扩展失败和资源释放，调用线程无磁盘写入。 |
 
 V01-05 是首个产品垂直切片的验收点。此前的 JNI 测试接收端、内存 Writer 测试和格式样本各有独立用途，产品持久化以真实文件回读为证据。
 

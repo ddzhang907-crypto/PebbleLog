@@ -16,9 +16,11 @@ struct WriterSink {
     void* context;
     bool (*write)(void*, const RecordView&);
     bool (*flush)(void*, uint64_t target, bool sync);
+    bool (*finish)(void*, uint64_t target) = nullptr;
+    uint64_t (*committed)(void*) = nullptr;
 };
 
-enum class FlushResult { Completed, Scheduled, Busy, Timeout, Closed, Failed };
+enum class FlushResult { Completed = 0, Scheduled = 1, Busy = 2, Timeout = 3, Closed = 4, Failed = 5 };
 
 struct QueueStats {
     uint64_t accepted, written, committed, synced;

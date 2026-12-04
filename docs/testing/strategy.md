@@ -156,4 +156,4 @@ As each capability is implemented, add tests for:
 
 设置 `ANDROID_HOME` 后，可执行 `./tests/native/run-android.ps1 -Serial @('emulator-5554','emulator-5556')`。替换为实际模拟器序列号。脚本采用项目锁定的 NDK/CMake 构建独立 C++ 用例，在选定设备上运行，按 ABI、实际页大小保存日志到 `artifacts/test-runs/native-*`。
 
-H2 的工程 Smoke 只验证到库加载。存储实现前，该组 mmap 用例记 `SKIPPED`。需要验收时缺少匹配设备或组件记 `BLOCKED`，实测段对齐、打包、加载或数据校验不合格记 `FAIL`。三层均有通过证据后才能将完整页面兼容性标为 `PASS`。
+H2 的工程 Smoke 验证库加载。V01-05 起，`full` 同时执行 mmap 跨窗、封存重开、ENOSPC 有效前缀及句柄回收，并在 Debug/R8 冷启动检查 Java/Kotlin 真实入队和同步 Flush。双环境轮转、强杀恢复和交叉读档按各自切片记录。需要验收时缺少匹配设备或组件记 `BLOCKED`，实测段对齐、打包、加载或数据校验不合格记 `FAIL`。三层均有通过证据后才能将完整页面兼容性标为 `PASS`。

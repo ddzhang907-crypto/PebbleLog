@@ -1,6 +1,6 @@
 # PebbleLog 当前架构
 
-Java 和 Kotlin 宿主现在可以调用 `PebbleLog.init` 和 `Log.d` 进入 C++17。普通构建能报告桥接和接收状态。内部单 FIFO 与 Writer 已通过模拟器测试。JVM 写入接入文件存储的进度见[实施计划](../implementation/plan.md)。
+Java 和 Kotlin 共用 `PebbleLog.init` 和 `Log.d`。正式构建通过 JNI、进程内队列和专属 Writer 将 v1 帧写入应用私有 mmap 文件。关闭封存的段可由共享 Parser 重新打开。[落盘调用链](#单进程持久化)
 
 ## 模块与构建产物
 
@@ -13,24 +13,27 @@ Java 和 Kotlin 宿主现在可以调用 `PebbleLog.init` 和 `Log.d` 进入 C++
 flowchart LR
     Host["Sample · Kotlin 和 Java"] --> API["PebbleLog.init / Log.d"]
     API -->|"NativeBridge / JNI"| Native["libpebblelog.so"]
-    Native -->|"普通构建的有效写入"| Unavailable["UNAVAILABLE"]
-    Native -->|"contract 构建的有效写入"| Encode["标准 UTF-8"]
-    Encode --> Capture["有界测试队列"]
+    Native --> Encode["标准 UTF-8"]
+    Encode -->|"正式构建"| Queue["有界 FIFO"]
+    Queue --> Writer["Writer · v1 帧"]
+    Writer --> Store["私有 mmap 段"]
+    Store -->|"封存后只读"| Parser["共享 C++ Parser"]
+    Encode -->|"contract 构建"| Capture["有界测试队列"]
     Host --> Smoke["NativeSmoke"]
     Smoke -->|"同一共享库"| Probe["ABI、系统页大小、整数运算"]
 ```
 
-同一个 `JNI_OnLoad` 注册产品的两个静态方法和 `NativeSmoke` 的三个静态方法。Smoke 可以独立加载共享库，读取编译时 ABI 和 `sysconf(_SC_PAGESIZE)`，并做 64 位整数减法。两个桥接类的 R8 保留规则均随 AAR 分发。[产品注册表](../../pebblelog-android/src/main/cpp/native_bridge.cpp) · [Smoke 实现](../../pebblelog-android/src/main/cpp/native_smoke.cpp) · [Consumer rules](../../pebblelog-android/consumer-rules.pro)
+同一个 `JNI_OnLoad` 注册产品的配置、打开、写入、Flush、关闭及只读遍历方法和 `NativeSmoke` 的三个静态方法。Smoke 可以独立加载共享库，读取编译时 ABI 和 `sysconf(_SC_PAGESIZE)`，并做 64 位整数减法。两个桥接类的 R8 保留规则均随 AAR 分发。[产品注册表](../../pebblelog-android/src/main/cpp/native_bridge.cpp) · [Smoke 实现](../../pebblelog-android/src/main/cpp/native_smoke.cpp) · [Consumer rules](../../pebblelog-android/consumer-rules.pro)
 
 Smoke 仅依赖 JNI 和系统 C 接口，CMake 使用 `ANDROID_STL=none` 且关闭 C++ 异常与 RTTI。`c++_shared` 会把共享运行库及其 ABI 兼容责任带入宿主，r29 随附的 32 位 ARM 版本也未达到项目对齐要求。`c++_static` 会把所用运行库代码链接进每个使用它的共享库，多个库间传递 STL 对象、异常或内存所有权需要额外约束。本切片无需两者。V01-02 的独立测试工程通过真实 AAR 对比三种运行库及两种导入方式。推荐产品引擎沿用无 STL；公开 C 入口交付时采用 Prefab。当前正式产品仍只发布现有 JVM/JNI 接口。[混合宿主实测与裁决](../adr/0005-native-delivery.md)[构建基线与运行库约束](../adr/0002-android-build-baseline-and-page-size.md)
 
 ## V01-01 产品入口
 
-`PebbleLog.init` 使用 Application Context 校验调用环境，将默认配置交给 Native，同一进程重复或并发初始化可复用结果。当前初始化返回 `ENGINE_NOT_READY`。加载或链接失败返回 `NATIVE_LOAD_FAILED`。普通构建中，有效的 `Log.d` 在初始化前返回 `NOT_READY`，桥接配置完成后返回 `UNAVAILABLE`。[初始化](../../pebblelog-android/src/main/kotlin/dev/pebblelog/PebbleLog.kt) · [日志入口和状态码](../../pebblelog-android/src/main/kotlin/dev/pebblelog/Log.kt)
+`PebbleLog.init` 使用 Application Context 校验调用环境，将默认配置交给 Native，同一进程重复或并发初始化可复用结果。正式构建首次返回 `ENGINE_NOT_READY`，后台打开私有存储后可用 `getInitializationResult()` 查询 `READY` 或 `STORAGE_FAILED`。加载或链接失败返回 `NATIVE_LOAD_FAILED`。写入在尚未就绪时返回 `NOT_READY`，成功入队返回 `ACCEPTED`。[初始化](../../pebblelog-android/src/main/kotlin/dev/pebblelog/PebbleLog.kt) · [日志入口和状态码](../../pebblelog-android/src/main/kotlin/dev/pebblelog/Log.kt)
 
 只有 `contract` 构建把同一写入路径连接到内存测试队列。JNI 按长度转换 Tag 和正文，保留内嵌 NUL，用 U+FFFD 替换孤立代理项并标记，正文超过 256 KiB 时按完整字符截断。队列在同一把锁内接管字节并分配序号，设备测试按序取出记录核对。Sample 默认测试普通 Debug，使用 `-PpebblelogContractTests` 选择契约测试。两种变体均可用 Wrapper 的 `tasks --all` 查询。[转换实现](../../pebblelog-android/src/main/cpp/utf8.cpp) · [契约测试](../../pebblelog-sample/src/androidTestContract/kotlin/dev/pebblelog/sample/IngressContractTest.kt)
 
-在实测页大小为 4096 的 API 34 真机上，普通 Debug 通过 3 项设备测试，`contract` 通过 9 项，冷进程并发初始化另作独立复验。R8 Release 的 Java 与 Kotlin 调用均得到 `UNAVAILABLE`。缺少共享库、混用旧注册表和缺少写入方法分别触发了可识别的链接失败。三个 ABI 的产物通过 ELF 与 APK ZIP 对齐检查。该轮 16 KB 设备运行记录为空，后续工程复验见下表。证据编号为 `V01-01-20261204-172546`。
+V01-01 历史基线中，在实测页大小为 4096 的 API 34 真机上，普通 Debug 通过 3 项设备测试，`contract` 通过 9 项，冷进程并发初始化另作独立复验。R8 Release 的 Java 与 Kotlin 调用均得到 `UNAVAILABLE`。缺少共享库、混用旧注册表和缺少写入方法分别触发了可识别的链接失败。三个 ABI 的产物通过 ELF 与 APK ZIP 对齐检查。该轮 16 KB 设备运行记录为空，后续工程复验见下表。证据编号为 `V01-01-20261204-172546`。
 
 ## 有界写入队列
 
@@ -44,11 +47,17 @@ flowchart LR
     Writer --> Sink["write / flush 回调"]
 ```
 
-4 KB 与 16 KB 模拟器已验证队列的交错、满载、错误和同步语义。此处的 Sink 为内存验收端，文件系统持久化将在 V01-05 接入。[并发测试](../../tests/native/writer_queue_test.cpp)
+4 KB 与 16 KB 模拟器已验证队列的交错、满载、错误和同步语义。并发测试使用可控制的内存 Sink。正式构建将同一队列连接到 SegmentStore。[并发测试](../../tests/native/writer_queue_test.cpp)
 
 ## v1 文件格式与解析
 
 `FrameBatch` 将完整记录编码为小端帧，按 64 KiB 目标组批。`format::scan` 从有界输入中回读同一格式。校验覆盖帧头和载荷，只有整帧的记录、序号和提交标记均有效才调用访问器。恢复调用方可以复用游标，区分预算耗尽、预分配空尾及损坏。该组件不依赖 Android 或文件系统，Windows 与两种 Android 页大小已通过同一套逐字节样本验证。[已定稿格式](../adr/0004-v01-storage-and-recovery.md#v1-二进制布局v01-04)
+
+## 单进程持久化
+
+初始化线程打开 `noBackupFilesDir/pebblelog/p-<进程名>/`。系统随机 ID、创建时刻和 PID 组成段名，创建使用独占标志和私有权限。Writer 写满窗口前按实际页大小对齐，新窗口先以 `posix_fallocate` 落实空间，再映射及复制字节。接收序号、进入映射的记录前缀、已封帧和已同步进度独立统计。`flush(true, timeoutMillis)` 等待指定前缀的帧和文件、目录同步。关闭在 Writer 线程排空、解除映射、裁去预留尾并封存为 `.pblog`，下一次初始化创建新会话。宿主主线程只发起异步 Flush，关闭使用零等待。[引擎生命周期](../../pebblelog-android/src/main/cpp/engine.cpp) · [映射与封存](../../pebblelog-android/src/main/cpp/segment_store.cpp)
+
+4 KB、16 KB 模拟器均已回读 Java、Kotlin 及跨窗口大记录，核对双时钟、PID/TID、级别、来源、标志和 UTF-8 正文。Native 故障用例在扩窗时注入 ENOSPC，原件保留此前已同步帧，资源关闭后文件描述符计数回到基线。旧活跃段的自动恢复和实际跨段轮转分别见 V01-06、V01-09。[主机调用验收](../../pebblelog-sample/src/androidTestDebug/kotlin/dev/pebblelog/sample/ProductionIngressTest.kt) · [Native 故障用例](../../tests/native/segment_store_test.cpp)
 
 ## H2-02 实测覆盖
 
@@ -58,6 +67,6 @@ flowchart LR
 | APK ZIP 对齐 | PASS | Debug、Release 中的三个库均未压缩，ZIP 数据起点均为 16 KB 的倍数。两个最终 APK 均通过 Build Tools 36.0.0 的 `zipalign -c -P 16 -v 4` |
 | 4 KB 真机 | PASS | Android 14 / API 34 的 32 位 ARM 设备上，`getconf PAGE_SIZE` 与 JNI 均返回 4096。Debug 和 R8 Release 均成功注册、加载并返回预期结果，两条 Debug Instrumentation 断言用例通过 |
 | 4 KB / 16 KB 模拟器 | PASS | 同一套 Debug、R8 Release APK 在 API 34 和 API 35 的 x86_64 AVD 上成功加载。`getconf PAGE_SIZE` 和 JNI 分别得到 4096、16384，两端 Kotlin 运算均返回 −5，Java 运算均返回 2147483648。两端各通过三条 Debug 仪器用例。补验证据编号 `H2-pages`。 |
-| mmap 运行测试 | SKIPPED | 待存储引擎实现后，在 4 KB 和 16 KB 设备执行写入、轮转及恢复测试 |
+| mmap 运行测试 | 部分通过 | V01-05 已在两种页大小上验证写入、同步、封存重开、跨窗口和扩展失败。轮转、进程强杀恢复与跨页环境读档按后续切片分别验收。 |
 
 本次运行编号为 `H2-02-20261204-145511`。复验步骤见[测试策略](../testing/strategy.md)。

@@ -2,6 +2,7 @@
 
 #include "write_result.h"
 #include <jni.h>
+#include <limits.h>
 #include <stdint.h>
 #include <stdlib.h>
 
@@ -31,6 +32,8 @@ bool registerMethods(JNIEnv* env, const char* name, const JNINativeMethod (&meth
 }
 
 bool registerSmoke(JNIEnv* env);
+bool readPath(JNIEnv* env, jstring input, char (&result)[PATH_MAX]);
+jstring readSegment(JNIEnv* env, jclass, jstring path, jobject visitor);
 
 #ifdef PEBBLELOG_CONTRACT_TEST
 bool registerCapture(JNIEnv* env);

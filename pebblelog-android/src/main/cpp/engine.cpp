@@ -1,0 +1,119 @@
+#include "engine.h"
+#include "segment_store.h"
+#include <fcntl.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <unistd.h>
+
+namespace pebblelog {
+namespace {
+
+struct Session {
+    unsigned references = 1;
+    SegmentStore store;
+    WriterQueue queue;
+    static void* operator new(size_t, void* storage) noexcept { return storage; }
+};
+pthread_mutex_t registry = PTHREAD_MUTEX_INITIALIZER;
+pthread_mutex_t starting = PTHREAD_MUTEX_INITIALIZER;
+Session* current = nullptr;
+int missing = kNotReady;
+
+class Guard {
+public:
+    explicit Guard(pthread_mutex_t& m) : mutex_(m) { pthread_mutex_lock(&mutex_); }
+    ~Guard() { pthread_mutex_unlock(&mutex_); }
+private:
+    pthread_mutex_t& mutex_;
+};
+
+void release(Session* s) {
+    if (s && __atomic_sub_fetch(&s->references, 1U, __ATOMIC_ACQ_REL) == 0) {
+        s->~Session();
+        free(s);
+    }
+}
+struct Lease {
+    Session* session;
+    int absent;
+    Lease() {
+        Guard lock(registry);
+        session = current;
+        absent = missing;
+        if (session) __atomic_add_fetch(&session->references, 1U, __ATOMIC_RELAXED);
+    }
+    ~Lease() { release(session); }
+};
+
+bool processName(char (&name)[NAME_MAX + 1]) {
+    const int fd = open("/proc/self/cmdline", O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return false;
+    const ssize_t n = read(fd, name, sizeof(name));
+    close(fd);
+    return n > 1 && name[0] && memchr(name, 0, static_cast<size_t>(n));
+}
+}  // namespace
+
+bool startEngine(const char* root, size_t maxFileBytes) {
+    Guard launch(starting);
+    {
+        Lease active;
+        if (active.session) return !active.session->queue.stats().closing;
+    }
+    {
+        Guard lock(registry);
+        missing = kNotReady;
+    }
+    char process[NAME_MAX + 1]{};
+    void* storage = malloc(sizeof(Session));
+    auto* s = storage ? new(storage) Session() : nullptr;
+    const QueueLimits limits{8192, 4 * 1024 * 1024, 256, 256 * 1024, 8};
+    const bool ready = s && processName(process) && s->store.open(root, process, maxFileBytes) &&
+                       s->queue.start(limits, s->store.sink());
+    {
+        Guard lock(registry);
+        if (ready) current = s;
+        else missing = kUnavailable;
+    }
+    if (!ready) release(s);
+    return ready;
+}
+
+int writeEngine(int priority, int source, uint16_t flags, const uint8_t* tag, size_t tagSize,
+                const uint8_t* message, size_t messageSize) {
+    Lease active;
+    if (!active.session) return active.absent;
+    timespec ts{};
+    if (clock_gettime(CLOCK_REALTIME, &ts) != 0) return kUnavailable;
+    const int64_t millis = static_cast<int64_t>(ts.tv_sec) * 1000 + ts.tv_nsec / 1000000;
+    RecordView record{0, millis, monotonicNanos(), getpid(), gettid(), static_cast<uint8_t>(priority),
+        static_cast<uint8_t>(source), flags, tag, tagSize, message, messageSize};
+    return active.session->queue.offer(record);
+}
+
+FlushResult flushEngine(bool synchronous, uint64_t deadline) {
+    Lease active;
+    if (active.session) return active.session->queue.flush(synchronous, deadline);
+    return active.absent == kClosed ? FlushResult::Closed : FlushResult::Failed;
+}
+
+FlushResult closeEngine(uint64_t deadline) {
+    Lease active;
+    if (!active.session) return FlushResult::Closed;
+    const auto result = active.session->queue.close(deadline);
+    if (result == FlushResult::Completed || result == FlushResult::Failed) {
+        Session* detached = nullptr;
+        {
+            Guard lock(registry);
+            if (current == active.session) {
+                detached = current;
+                current = nullptr;
+                missing = kClosed;
+            }
+        }
+        release(detached);
+    }
+    return result;
+}
+}  // namespace pebblelog

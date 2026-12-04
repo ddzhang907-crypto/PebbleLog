@@ -33,6 +33,7 @@ using VisitRecord = bool (*)(void*, const RecordView&);
 class FrameBatch {
 public:
     FrameBatch() = default;
+    uint64_t lastSealed() const { return sealed_; }
     ~FrameBatch();
     FrameBatch(const FrameBatch&) = delete;
     FrameBatch& operator=(const FrameBatch&) = delete;
@@ -42,7 +43,7 @@ private:
     uint8_t* bytes_ = nullptr;
     size_t capacity_ = 0, payload_ = 0;
     uint32_t count_ = 0;
-    uint64_t frame_ = 1, first_ = 0, last_ = 0;
+    uint64_t frame_ = 1, first_ = 0, last_ = 0, sealed_ = 0;
 };
 
 // Reuse only with the same immutable byte range. Offset always ends at a verified boundary.

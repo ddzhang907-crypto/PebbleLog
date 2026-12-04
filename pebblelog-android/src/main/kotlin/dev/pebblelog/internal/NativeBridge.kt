@@ -1,11 +1,21 @@
 package dev.pebblelog.internal
 
+internal fun interface RecordVisitor {
+    fun onRecord(sequence: Long, wallMillis: Long, elapsedNanos: Long, pid: Int, tid: Int,
+                 priority: Int, source: Int, flags: Int, tag: ByteArray, message: ByteArray): Boolean
+}
+
 internal object NativeBridge {
     // Private JNI values, independent of LogResult and of enum ordinals.
     const val INIT_ENGINE_NOT_READY = 1
     const val INIT_INVALID_ARGUMENT = 2
+    const val INIT_OPEN_STORAGE = 3
     const val SOURCE_JAVA = 1
 
     @JvmStatic external fun nativeInit(config: ByteArray): Int
+    @JvmStatic external fun nativeOpen(privateRoot: String, maxFileBytes: Int): Boolean
+    @JvmStatic external fun nativeFlush(synchronous: Boolean, timeoutMillis: Long): Int
+    @JvmStatic external fun nativeClose(timeoutMillis: Long): Int
+    @JvmStatic external fun nativeReadSegment(path: String, visitor: RecordVisitor): String
     @JvmStatic external fun nativeWrite(priority: Int, tag: String, message: String, source: Int): Int
 }

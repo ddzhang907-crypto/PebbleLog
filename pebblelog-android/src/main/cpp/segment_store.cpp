@@ -1,0 +1,206 @@
+#include "segment_store.h"
+#include <errno.h>
+#include <fcntl.h>
+#include <inttypes.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/file.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <time.h>
+#include <unistd.h>
+
+namespace pebblelog {
+namespace {
+
+int directory(int parent, const char* name) {
+    const bool created = mkdirat(parent, name, 0700) == 0;
+    if (!created && errno != EEXIST) return -1;
+    if (created && fsync(parent) != 0) return -1;
+    return openat(parent, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+}
+
+bool processDirectory(const char* process, char (&name)[NAME_MAX + 1]) {
+    static constexpr char hex[] = "0123456789abcdef";
+    size_t n = 2;
+    name[0] = 'p';
+    name[1] = '-';
+    if (!process || !*process) return false;
+    for (const unsigned char* p = reinterpret_cast<const unsigned char*>(process); *p; ++p) {
+        const uint8_t c = *p;
+        const bool safe = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                          (c >= '0' && c <= '9') || c == '.' || c == '-' || c == '_';
+        const size_t needed = safe ? 1 : 3;
+        if (needed > NAME_MAX - n) return false;
+        if (safe) name[n++] = static_cast<char>(c);
+        else {
+            name[n++] = '%';
+            name[n++] = hex[c >> 4];
+            name[n++] = hex[c & 15];
+        }
+    }
+    name[n] = 0;
+    return true;
+}
+
+bool randomId(uint8_t (&id)[16]) {
+    const int fd = ::open("/dev/urandom", O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return false;
+    size_t offset = 0;
+    while (offset < sizeof(id)) {
+        const ssize_t n = read(fd, id + offset, sizeof(id) - offset);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) break;
+        offset += static_cast<size_t>(n);
+    }
+    ::close(fd);
+    return offset == sizeof(id);
+}
+
+}  // namespace
+
+SegmentStore::~SegmentStore() {
+    unmap();
+    if (fd_ >= 0) ::close(fd_);
+    if (dir_ >= 0) ::close(dir_);
+}
+
+bool SegmentStore::open(const char* root, const char* process, size_t maxBytes) {
+    const long page = sysconf(_SC_PAGESIZE);
+    if (dir_ >= 0 || !root || page <= 0 || maxBytes > INT32_MAX ||
+        maxBytes < format::kMaxHeader + format::kFrameHeader + format::kMaxPayload + format::kFrameTail) return false;
+    window_ = ((format::kBatchTarget + page - 1) / page) * page;
+    max_ = maxBytes;
+    char processDir[NAME_MAX + 1];
+    if (!processDirectory(process, processDir)) return false;
+    format::FileInfo file{};
+    file.pid = getpid();
+    file.firstSequence = file.firstFrame = 1;
+    timespec ts{};
+    if (clock_gettime(CLOCK_REALTIME, &ts) != 0 || !randomId(file.id)) return false;
+    file.createdMillis = static_cast<int64_t>(ts.tv_sec) * 1000 + ts.tv_nsec / 1000000;
+    file.process = reinterpret_cast<const uint8_t*>(process);
+    file.processSize = strlen(process);
+    uint8_t header[format::kMaxHeader];
+    const size_t n = format::encodeHeader(file, header, sizeof(header));
+    if (!n) return false;
+    const int parent = ::open(root, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    if (parent < 0) return false;
+    const int app = directory(parent, "pebblelog");
+    ::close(parent);
+    if (app < 0) return false;
+    dir_ = directory(app, processDir);
+    ::close(app);
+    if (dir_ < 0) return false;
+    char id[33];
+    for (size_t i = 0; i < sizeof(file.id); ++i) snprintf(id + i * 2, 3, "%02x", file.id[i]);
+    char stem[108];
+    snprintf(stem, sizeof(stem), "pb-%" PRId64 "-%d-%s", file.createdMillis, file.pid, id);
+    snprintf(active_, sizeof(active_), "%s.active", stem);
+    snprintf(sealed_, sizeof(sealed_), "%s.pblog", stem);
+    fd_ = openat(dir_, active_, O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0600);
+    if (fd_ < 0 || flock(fd_, LOCK_EX | LOCK_NB) != 0) return false;
+    return append(header, n);
+}
+
+bool SegmentStore::unmap() {
+    if (!map_) return true;
+    if (munmap(map_, mapped_) != 0) return false;
+    map_ = nullptr;
+    mapped_ = 0;
+    return true;
+}
+
+bool SegmentStore::mapWindow() {
+    if (!unmap() || used_ >= max_) return false;
+    base_ = used_ / window_ * window_;
+    const size_t left = max_ - base_;
+    const size_t n = left < window_ ? left : window_;
+    int error;
+    do {
+#ifdef PEBBLELOG_STORE_TEST
+        error = reserve ? reserve(fd_, base_, n) : posix_fallocate(fd_, base_, n);
+#else
+        error = posix_fallocate(fd_, base_, n);
+#endif
+    } while (error == EINTR);
+    if (error != 0) { errno = error; return false; }
+    void* mapping = mmap(nullptr, n, PROT_READ | PROT_WRITE, MAP_SHARED, fd_, base_);
+    if (mapping == MAP_FAILED) return false;
+    map_ = static_cast<uint8_t*>(mapping);
+    mapped_ = n;
+    return true;
+}
+
+bool SegmentStore::append(const uint8_t* bytes, size_t n) {
+    if (fd_ < 0 || n > max_ - used_) return false;
+    while (n) {
+        if ((!map_ || used_ - base_ == mapped_) && !mapWindow()) return false;
+        const size_t offset = used_ - base_;
+        const size_t available = mapped_ - offset;
+        const size_t chunk = n < available ? n : available;
+        memcpy(map_ + offset, bytes, chunk);
+        used_ += chunk;
+        bytes += chunk;
+        n -= chunk;
+    }
+    return true;
+}
+
+bool SegmentStore::sync() {
+    return (!map_ || msync(map_, mapped_, MS_SYNC) == 0) && fdatasync(fd_) == 0 && fsync(dir_) == 0;
+}
+
+bool SegmentStore::putFrame(void* context, const uint8_t* p, size_t n) {
+    auto& store = *static_cast<SegmentStore*>(context);
+    // Publish the commit marker only after all preceding frame bytes were copied.
+    return store.append(p, n - 4) && store.append(p + n - 4, 4);
+}
+
+WriterSink SegmentStore::sink() { return {this, write, flush, finish, committed}; }
+
+bool SegmentStore::write(void* context, const RecordView& r) {
+    auto& store = *static_cast<SegmentStore*>(context);
+    return store.batch_.add(r, putFrame, context);
+}
+
+bool SegmentStore::flush(void* context, uint64_t target, bool synchronous) {
+    auto& store = *static_cast<SegmentStore*>(context);
+    if (!store.batch_.seal(putFrame, context) || committed(context) != target) return false;
+    return synchronous ? store.sync() : (!store.map_ || msync(store.map_, store.mapped_, MS_ASYNC) == 0);
+}
+
+bool SegmentStore::finish(void* context, uint64_t target) {
+    auto& store = *static_cast<SegmentStore*>(context);
+    if (!flush(context, target, true) || !store.unmap() || ftruncate(store.fd_, store.used_) != 0 ||
+        fdatasync(store.fd_) != 0 || renameat(store.dir_, store.active_, store.dir_, store.sealed_) != 0) return false;
+    return fsync(store.dir_) == 0;
+}
+
+uint64_t SegmentStore::committed(void* context) {
+    return static_cast<SegmentStore*>(context)->batch_.lastSealed();
+}
+
+const char* readSealedSegment(const char* path, format::VisitRecord visit, void* context) {
+    if (!path) return "invalid_path";
+    const size_t n = strlen(path);
+    if (n < 6 || strcmp(path + n - 6, ".pblog") != 0) return "not_sealed";
+    const int fd = ::open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
+    if (fd < 0) return "open_failed";
+    struct stat st{};
+    const char* result = "invalid_file";
+    if (fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && st.st_size > 0 && st.st_size <= INT32_MAX) {
+        const size_t size = static_cast<size_t>(st.st_size);
+        void* map = mmap(nullptr, size, PROT_READ, MAP_PRIVATE, fd, 0);
+        result = "map_failed";
+        if (map != MAP_FAILED) {
+            format::Cursor cursor{};
+            result = format::label(format::scan(static_cast<const uint8_t*>(map), size, cursor, SIZE_MAX, visit, context));
+            munmap(map, size);
+        }
+    }
+    ::close(fd);
+    return result;
+}
+
+}  // namespace pebblelog
