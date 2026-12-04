@@ -35,6 +35,7 @@ bool registerCrypto(JavaVM* vm, JNIEnv* env);
 bool registerSmoke(JNIEnv* env);
 jboolean configure(JNIEnv* env, jclass, jintArray settings, jobjectArray names, jintArray levels);
 bool readPath(JNIEnv* env, jstring input, char (&result)[PATH_MAX]);
+jstring copyEncrypted(JNIEnv* env, jclass, jstring path, jstring stem, jstring process, jint target);
 jstring readSegment(JNIEnv* env, jclass, jstring path, jobject visitor);
 jboolean snapshotStorage(JNIEnv* env, jclass, jobject collector);
 jstring inspectSegment(JNIEnv* env, jclass, jstring path, jint fd, jlong limit, jstring stem,

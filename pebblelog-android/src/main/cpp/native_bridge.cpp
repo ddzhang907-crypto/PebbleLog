@@ -110,6 +110,7 @@ const JNINativeMethod methods[] = {
     {"nativeClose", "(J)I", reinterpret_cast<void*>(closeStorage)},
     {"nativeSnapshot", "(Ldev/pebblelog/internal/SnapshotVisitor;)Z", reinterpret_cast<void*>(snapshotStorage)},
     {"nativeInspect", "(Ljava/lang/String;IJLjava/lang/String;Ljava/lang/String;Ldev/pebblelog/internal/RecordVisitor;[J)Ljava/lang/String;", reinterpret_cast<void*>(inspectSegment)},
+    {"nativeCopyEncrypted", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;I)Ljava/lang/String;", reinterpret_cast<void*>(copyEncrypted)},
     {"nativeReadSegment", "(Ljava/lang/String;Ldev/pebblelog/internal/RecordVisitor;)Ljava/lang/String;", reinterpret_cast<void*>(readSegment)},
     {"nativeWrite", "(ILjava/lang/String;Ljava/lang/String;I)I", reinterpret_cast<void*>(write)},
 };

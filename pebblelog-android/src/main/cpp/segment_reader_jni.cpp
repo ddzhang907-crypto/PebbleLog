@@ -1,6 +1,10 @@
 #include "ingress.h"
 #include "segment_store.h"
 #include <limits.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
 #include <string.h>
 
 namespace pebblelog {
@@ -79,6 +83,49 @@ jstring inspectSegment(JNIEnv* env, jclass, jstring path, jint fd, jlong limit, 
     const jlong values[2]{details.length, details.verified};
     env->SetLongArrayRegion(range, 0, 2, values);
     return env->ExceptionCheck() ? nullptr : env->NewStringUTF(result);
+}
+
+namespace {
+const char* copyOriginal(int fd, int target, const char* stem, const char* process) {
+    struct stat stat{};
+    if (fstat(fd, &stat) || !S_ISREG(stat.st_mode) || stat.st_size <= 0 || stat.st_size > INT32_MAX)
+        return "invalid_size";
+    uint8_t bytes[32768];
+    ssize_t got;
+    do { got = pread(fd, bytes, format::kMaxHeader, 0); } while (got < 0 && errno == EINTR);
+    if (got <= 0) return "read_failed";
+    format::FileInfo header{};
+    size_t headSize = 0;
+    const auto parsed = format::decodeHeader(bytes, static_cast<size_t>(got), header, headSize);
+    if (parsed != format::ScanResult::Complete) return format::label(parsed);
+    if (!matchesSegment(header, stem, process)) return "identity_mismatch";
+    if (!(header.features & format::kAesGcm)) return "not_encrypted";
+    off_t left = stat.st_size;
+    while (left > 0) {
+        const size_t limit = left > static_cast<off_t>(sizeof(bytes)) ? sizeof(bytes) : static_cast<size_t>(left);
+        do { got = read(fd, bytes, limit); } while (got < 0 && errno == EINTR);
+        if (got <= 0) return "read_failed";
+        for (ssize_t off = 0; off < got;) {
+            const ssize_t written = write(target, bytes + off, static_cast<size_t>(got - off));
+            if (written < 0 && errno == EINTR) continue;
+            if (written <= 0) return "copy_failed";
+            off += written;
+        }
+        left -= got;
+    }
+    return "copied_encrypted";
+}
+}  // namespace
+
+jstring copyEncrypted(JNIEnv* env, jclass, jstring path, jstring stem, jstring process, jint target) {
+    char source[PATH_MAX], name[PATH_MAX], proc[PATH_MAX];
+    if (target < 0 || !readPath(env, path, source) || !readPath(env, stem, name) || !readPath(env, process, proc))
+        return env->NewStringUTF("invalid_argument");
+    const int fd = open(source, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
+    if (fd < 0) return env->NewStringUTF(errno == ENOENT ? "vanished" : "open_failed");
+    const char* result = copyOriginal(fd, target, name, proc);
+    close(fd);
+    return env->NewStringUTF(result);
 }
 
 jstring readSegment(JNIEnv* env, jclass, jstring path, jobject visitor) {

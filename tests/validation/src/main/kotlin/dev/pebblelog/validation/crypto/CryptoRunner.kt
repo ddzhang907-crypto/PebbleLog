@@ -36,9 +36,9 @@ class CryptoRunner : Instrumentation() {
         return run + "/private/" + index + "/" + payload
     }
 
-    private fun open(compressed: Boolean) {
-        val cfg = PebbleLog.Config.Builder().setEncryptionEnabled(true).setCompressionEnabled(compressed)
-            .setLogcatEnabled(true).setMaxFileSize(340000).build()
+    private fun open(compressed: Boolean, encrypted: Boolean = true) {
+        val cfg = PebbleLog.Config.Builder().setEncryptionEnabled(encrypted).setCompressionEnabled(compressed)
+            .setLogcatEnabled(encrypted).setMaxFileSize(340000).build()
         check(PebbleLog.init(targetContext, cfg) == PebbleLog.InitResult.ENGINE_NOT_READY)
         val until = SystemClock.elapsedRealtime() + 10000
         while (PebbleLog.getInitializationResult() == PebbleLog.InitResult.ENGINE_NOT_READY &&
@@ -64,11 +64,15 @@ class CryptoRunner : Instrumentation() {
         inventory.writeText(names.joinToString("\n"))
     }
 
-    private fun export(file: File): ExportResult {
+    private fun export(file: File, format: ExportFormat = ExportFormat.JSONL): ExportResult {
         val id = file.name.removeSuffix(".pblog").substringAfterLast('-')
+        return request(ExportConfig(process = process, fileId = id, format = format))
+    }
+
+    private fun request(config: ExportConfig): ExportResult {
         val done = CountDownLatch(1)
         var got: ExportResult? = null
-        check(PebbleLog.exportLogs(targetContext, ExportConfig(process = process, fileId = id)) {
+        check(PebbleLog.exportLogs(targetContext, config) {
             got = it
             done.countDown()
         } && done.await(15, TimeUnit.SECONDS))
@@ -110,12 +114,70 @@ class CryptoRunner : Instrumentation() {
         check(counts.values.all { it == 4 } && nonceSet.size == 8)
     }
 
+    private fun compatibility() {
+        val selected = inventory.readLines().map { File(dir, it) }
+        val encrypted = selected.single { ByteBuffer.wrap(it.readBytes()).order(ByteOrder.LITTLE_ENDIAN).getInt(12) == 3 }
+        val original = encrypted.readBytes()
+        fun opaque() {
+            val result = export(encrypted, ExportFormat.ENCRYPTED_ORIGINAL)
+            check(result.status == ExportStatus.COMPLETE && result.segments.single().diagnostic == "copied_encrypted")
+            val copy = requireNotNull(result.file)
+            check(copy.readBytes().contentEquals(original) && copy.delete())
+        }
+        opaque()
+        val plain = mutableListOf<File>()
+        for (compress in listOf(false, true)) {
+            val before = dir.listFiles()!!.toSet()
+            open(compress, false)
+            check(Log.i("format-mix", run + "/plain/" + compress) == LogResult.ACCEPTED)
+            check(PebbleLog.close() == PebbleLog.OperationResult.COMPLETED)
+            val file = dir.listFiles()!!.single { it !in before && it.extension == "pblog" }
+            plain += file
+            val raw = export(file, ExportFormat.ENCRYPTED_ORIGINAL)
+            check(raw.status == ExportStatus.PARTIAL && raw.file == null && raw.segments.single().diagnostic == "not_encrypted")
+        }
+        val mixed = request(ExportConfig(process = process))
+        val expected = (selected + plain).map { it.name.removeSuffix(".pblog").substringAfterLast('-') }.toSet()
+        val covered = mixed.segments.filter { it.fileId in expected }
+        check(covered.size == expected.size && covered.all { it.diagnostic == "complete" } && covered.sumOf { it.exportedRecords } == 10L)
+        check(requireNotNull(mixed.file).delete())
+        check(request(ExportConfig(format = ExportFormat.ENCRYPTED_ORIGINAL)).status == ExportStatus.INVALID_REQUEST)
+
+        check(process == "dev.pebblelog.validation.crypto")
+        java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null); deleteEntry("dev.pebblelog.frame-master.v1") }
+        fun loss(reason: String) {
+            val result = export(encrypted)
+            val report = result.segments.single()
+            check(result.status == ExportStatus.PARTIAL && report.diagnostic == reason && report.exportedRecords == 0L)
+            val file = requireNotNull(result.file)
+            check(file.length() == 0L && file.delete())
+        }
+        loss("key_missing")
+        opaque()
+        val active = File(dir, encrypted.name.removeSuffix(".pblog") + ".active")
+        check(encrypted.renameTo(active))
+        try {
+            val rejected = export(encrypted, ExportFormat.ENCRYPTED_ORIGINAL)
+            check(rejected.file == null && rejected.segments.single().diagnostic == "not_sealed")
+            open(false, false)
+            val until = SystemClock.elapsedRealtime() + 10000
+            while (PebbleLog.getStatistics()?.recoveryFinished != true && SystemClock.elapsedRealtime() < until) Thread.sleep(5)
+            check(PebbleLog.getStatistics()!!.recoveryErrors > 0 && active.readBytes().contentEquals(original))
+            check(PebbleLog.close() == PebbleLog.OperationResult.COMPLETED)
+        } finally { check(active.renameTo(encrypted)) }
+        open(true)
+        check(PebbleLog.close() == PebbleLog.OperationResult.COMPLETED)
+        loss("key_rejected")
+        opaque()
+    }
+
     override fun onStart() {
         val report = Bundle()
         try {
             when (phase) {
                 "create" -> create()
                 "read" -> checkFiles(report)
+                "compat" -> compatibility()
                 else -> error("Unknown phase")
             }
             report.putString("frames", "PASS")

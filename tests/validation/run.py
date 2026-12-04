@@ -23,7 +23,8 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--serial", action="append", required=True)
     parser.add_argument("--offline", action="store_true")
-    parser.add_argument("--suite", choices=["keys", "frames"], default="keys")
+    parser.add_argument("--suite", choices=["keys", "frames", "compat"], default="keys")
+    parser.add_argument("--cli", type=Path, help="Also check encrypted originals with the desktop CLI")
     args = parser.parse_args()
     if any(not s.startswith("emulator-") or not s[9:].isdigit() for s in args.serial):
         parser.error("Each target must be an explicit emulator serial")
@@ -42,17 +43,24 @@ def main():
         api = device("shell", "getprop", "ro.build.version.sdk").strip()
         assert "Success" in device("install", "-r", str(apk))
         runner = "KeyRunner" if args.suite == "keys" else "CryptoRunner"
-        for phase in ("create", "read"):
+        phases = ("create", "read", "compat") if args.suite == "compat" else ("create", "read")
+        label = "keys" if args.suite == "keys" else "frames"
+        for phase in phases:
             device("shell", "am", "force-stop", PACKAGE)
             result = device("shell", "am", "instrument", "-w", "-e", "phase", phase,
                             "-e", "run", folder.name, PACKAGE + "/." + runner)
             (folder / f"{serial}-{phase}.log").write_text(result, encoding="utf-8")
-            if args.suite + "=PASS" not in result or "INSTRUMENTATION_CODE: -1" not in result:
+            if label + "=PASS" not in result or "INSTRUMENTATION_CODE: -1" not in result:
                 raise RuntimeError(result)
             sample = re.search(r"INSTRUMENTATION_RESULT: sample=([A-Za-z0-9+/=]+)", result)
             if sample:
-                (folder / f"{serial}-encrypted.pblog").write_bytes(base64.b64decode(sample[1], validate=True))
-        if args.suite == "frames":
+                original = folder / f"{serial}-encrypted.pblog"
+                original.write_bytes(base64.b64decode(sample[1], validate=True))
+                if args.cli:
+                    check = subprocess.run([args.cli.resolve(), "--jsonl", original], capture_output=True)
+                    assert check.returncode == 2 and not check.stdout and b"diagnostic=key_required" in check.stderr
+                    (folder / f"{serial}-cli.log").write_bytes(check.stderr)
+        if label == "frames":
             lines = device("logcat", "-d", "-s", "PebbleSec:I")
             assert folder.name + "/control" in lines and folder.name + "/private/" not in lines
         print(f"{serial} API {api} PASS {args.suite}", flush=True)

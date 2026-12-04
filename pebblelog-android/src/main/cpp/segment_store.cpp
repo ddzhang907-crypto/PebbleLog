@@ -319,9 +319,7 @@ const char* readSegmentRange(int fd, int64_t limit, format::VisitRecord visit, v
         format::FileInfo file{};
         size_t header = 0;
         if (format::decodeHeader(bytes, size, file, header) == format::ScanResult::Complete) {
-            char stem[108];
-            if (!segmentStem(file, stem, sizeof(stem)) || strcmp(expectedStem, stem) ||
-                file.processSize != strlen(process) || memcmp(file.process, process, file.processSize))
+            if (!matchesSegment(file, expectedStem, process))
                 result = "identity_mismatch";
         }
     }

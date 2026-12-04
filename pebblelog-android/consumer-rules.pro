@@ -28,6 +28,7 @@
     public static native boolean nativeSnapshot(dev.pebblelog.internal.SnapshotVisitor);
     public static native java.lang.String nativeInspect(java.lang.String,int,long,java.lang.String,java.lang.String,dev.pebblelog.internal.RecordVisitor,long[]);
     public static native int nativeClose(long);
+    public static native java.lang.String nativeCopyEncrypted(java.lang.String,java.lang.String,java.lang.String,int);
     public static native java.lang.String nativeReadSegment(java.lang.String, dev.pebblelog.internal.RecordVisitor);
     public static native int nativeWrite(int, java.lang.String, java.lang.String, int);
 }

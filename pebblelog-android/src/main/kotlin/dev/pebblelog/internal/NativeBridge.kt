@@ -25,6 +25,7 @@ internal object NativeBridge {
     @JvmStatic external fun nativeSnapshot(collector: SnapshotVisitor): Boolean
     @JvmStatic external fun nativeInspect(path: String?, fd: Int, limit: Long, stem: String, process: String,
                                           visitor: RecordVisitor, range: LongArray): String
+    @JvmStatic external fun nativeCopyEncrypted(path: String, stem: String, process: String, target: Int): String
     @JvmStatic external fun nativeReadSegment(path: String, visitor: RecordVisitor): String
     @JvmStatic external fun nativeWrite(priority: Int, tag: String, message: String, source: Int): Int
 }

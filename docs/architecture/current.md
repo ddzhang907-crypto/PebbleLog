@@ -63,7 +63,7 @@ flowchart LR
 
 ## Android 密钥管理
 
-`Config.Builder.setEncryptionEnabled(true)` 强制使用认证帧并关闭 SDK 的 Logcat 镜像，可与压缩组合。Native 先确定轮转后的文件头，再由 `FrameCrypto` 在后台用平台 Cipher 加密。宿主导出逐帧认证，通过后才向读者交付记录。
+`Config.Builder.setEncryptionEnabled(true)` 强制使用认证帧并关闭 SDK 的 Logcat 镜像，可与压缩组合。Native 先确定轮转后的文件头，再由 `FrameCrypto` 在后台用平台 Cipher 加密。宿主导出逐帧认证，通过后才向读者交付记录。显式请求单个封存加密原件时，对同一已打开 fd 校验头部身份、复制固定长度密文，在缓存中原子发布 `.pblog` 副本。[加密导出](../engineering/V02_INTEGRATION.md)
 
 `internal.FrameKeys` 在应用私有目录锁内建立 Android Keystore 主密钥，每个写会话独立包裹随机 DEK。用现有主密钥打开描述符，失败时区分缺失、拒绝和提供方不可用。专用 R8 测试宿主跨进程重启检查包裹、解包和失钥行为。[密钥生命周期](../adr/0006-frame-codecs-and-keys.md)
 

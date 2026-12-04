@@ -100,6 +100,12 @@ bool segmentStem(const format::FileInfo& file, char* output, size_t capacity) {
     return n > 0 && static_cast<size_t>(n) < capacity;
 }
 
+bool matchesSegment(const format::FileInfo& file, const char* stem, const char* process) {
+    char actual[108];
+    return segmentStem(file, actual, sizeof(actual)) && !strcmp(actual, stem) &&
+           file.processSize == strlen(process) && !memcmp(file.process, process, file.processSize);
+}
+
 bool publishSegment(int dir, int fd, const char* active, const char* sealed) {
     const int lock = lockSegmentNames(dir, true);
     if (lock < 0) return false;

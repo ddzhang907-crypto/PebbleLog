@@ -12,7 +12,7 @@ import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import org.json.JSONObject
 
-enum class ExportFormat { TEXT, JSONL }
+enum class ExportFormat { TEXT, JSONL, ENCRYPTED_ORIGINAL }
 enum class ExportStatus { COMPLETE, PARTIAL, INVALID_REQUEST, IO_ERROR, NATIVE_UNAVAILABLE }
 
 data class ExportConfig @JvmOverloads constructor(
@@ -37,7 +37,7 @@ internal object Exporter {
     private val running = AtomicBoolean()
     private val idPattern = Regex("[0-9a-f]{32}")
     private val segment = Regex("""(pb--?\d+-\d+-([0-9a-f]{32}))\.(active|partial\.pblog|pblog)""")
-    private val exportName = Regex("""pb-export-[0-9a-f-]{36}\.(pending|txt|jsonl)""")
+    private val exportName = Regex("""pb-export-[0-9a-f-]{36}\.(pending|txt|jsonl|pblog)""")
 
     fun start(context: Context, config: ExportConfig, callback: ExportCallback): Boolean {
         if (!running.compareAndSet(false, true)) return false
@@ -66,7 +66,9 @@ internal object Exporter {
 
     private fun export(app: Context, cfg: ExportConfig): ExportResult {
         if (cfg.fromTime > cfg.toTime || cfg.process?.isBlank() == true ||
-            (cfg.fileId != null && !idPattern.matches(cfg.fileId)))
+            (cfg.fileId != null && !idPattern.matches(cfg.fileId)) ||
+            (cfg.format == ExportFormat.ENCRYPTED_ORIGINAL && (cfg.process == null || cfg.fileId == null ||
+                cfg.fromTime != Long.MIN_VALUE || cfg.toTime != Long.MAX_VALUE)))
             return ExportResult(cfg, ExportStatus.INVALID_REQUEST, null, emptyList())
         System.loadLibrary("pebblelog")
         val root = File(app.noBackupFilesDir, "pebblelog")
@@ -79,6 +81,7 @@ internal object Exporter {
             if (exportName.matches(it.name) && it.lastModified() < expiry && it.isFile) it.delete()
         }
         val stem = "pb-export-" + UUID.randomUUID()
+        if (cfg.format == ExportFormat.ENCRYPTED_ORIGINAL) return copyOriginal(root, destination, stem, cfg)
         val partial = File(destination, "$stem.pending")
         val output = File(destination, stem + if (cfg.format == ExportFormat.JSONL) ".jsonl" else ".txt")
         if (!partial.createNewFile()) throw IOException("cache_create")
@@ -104,6 +107,36 @@ internal object Exporter {
         } finally { partial.delete() }
         val complete = coverage.all { it.diagnostic == "complete" }
         return ExportResult(cfg, if (complete) ExportStatus.COMPLETE else ExportStatus.PARTIAL, output, coverage.toList())
+    }
+
+    private fun copyOriginal(root: File, dest: File, stem: String, cfg: ExportConfig): ExportResult {
+        val process = requireNotNull(cfg.process)
+        val id = requireNotNull(cfg.fileId)
+        fun unavailable(reason: String) = ExportResult(cfg, ExportStatus.PARTIAL, null,
+            listOf(SegmentCoverage(process, id, reason)))
+        val dirs = root.list() ?: return unavailable(if (root.exists()) "directory_unreadable" else "process_missing")
+        val name = dirs.singleOrNull { it.startsWith("p-") && Uri.decode(it.substring(2)) == process }
+            ?: return unavailable("process_missing")
+        val dir = File(root, name)
+        if (dir.canonicalFile != File(root.canonicalFile, name)) return unavailable("directory_unreadable")
+        val files = dir.list() ?: return unavailable("directory_unreadable")
+        val candidates = files.mapNotNull(segment::matchEntire).filter { it.groupValues[2] == id }
+        if (candidates.isEmpty()) return unavailable("file_missing")
+        if (candidates.size != 1) return unavailable("ambiguous_file")
+        val match = candidates.single()
+        if (match.groupValues[3] == "active") return unavailable("not_sealed")
+        val temp = File(dest, stem + ".pending")
+        val output = File(dest, stem + ".pblog")
+        if (!temp.createNewFile()) throw IOException("cache_create")
+        try {
+            val result = ParcelFileDescriptor.open(temp, ParcelFileDescriptor.MODE_WRITE_ONLY).use {
+                NativeBridge.nativeCopyEncrypted(File(dir, match.value).absolutePath, match.groupValues[1], process, it.fd)
+            }
+            if (result != "copied_encrypted") return unavailable(result)
+            if (!temp.renameTo(output)) throw IOException("cache_publish")
+            return ExportResult(cfg, ExportStatus.COMPLETE, output,
+                listOf(SegmentCoverage(process, id, result, observedBytes = output.length())))
+        } finally { temp.delete() }
     }
 
     private fun collect(root: File, cfg: ExportConfig, own: Snapshot, coverage: MutableList<SegmentCoverage>, writer: Writer) {
