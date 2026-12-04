@@ -13,7 +13,7 @@ val config = PebbleLog.Config.Builder()
 PebbleLog.init(applicationContext, config)
 ```
 
-通过 `Diagnostics.getCrashStatus()`、`getWatchdogStatus()`、`getExitHistoryStatus()` 查看实际状态。Crash 处理器交给独立应急线程，最多等待 250 ms 后链式调用原 Handler。工作线程没有运行机会时可能缺失记录。Watchdog 对同一卡顿只产生一条 `SUSPECTED_ANR` 和一条恢复事件。Android 11 起可取得系统记录的原因，Android 12 起系统可能为 Native Crash 提供 protobuf。
+通过 `Diagnostics.getCrashStatus()`、`getWatchdogStatus()`、`getExitHistoryStatus()` 查看实际状态。Crash 处理器交给独立应急线程，最多等待 250 ms 后链式调用原 Handler。工作线程没有运行机会时可能缺失记录。Watchdog 对同一卡顿只产生一条 `SUSPECTED_ANR` 和一条恢复事件。Android 11 起可取得系统记录的原因，Android 12 起系统可能为 Native Crash 提供 protobuf。测试应用在 API 30/34/35 真实触发了系统确认的 ANR，三个系统的 Trace 均按原字节读回。
 
 ## 导出及上下文
 

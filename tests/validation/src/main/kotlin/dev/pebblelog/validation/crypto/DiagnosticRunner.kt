@@ -211,25 +211,36 @@ class DiagnosticRunner : Instrumentation() {
         check(lost.first.status == ExportStatus.PARTIAL && lost.first.issues.any { it.reason == "key_missing" } && lost.second.isEmpty())
     }
 
-    private fun trace(report: Bundle) {
+    private fun trace(report: Bundle, anr: Boolean = false) {
         JournalProbe.traceBoundaries()
         val sdk = android.os.Build.VERSION.SDK_INT
         if (sdk < 30) return
-        val uri = Uri.parse("content://" + targetContext.packageName + ".encryptedcrash")
-        val reply = requireNotNull(targetContext.contentResolver.call(uri, "native-exit", run, null))
-        val pid = reply.getInt("pid")
-        awaitDeath(requireNotNull(reply.getBinder("lifetime")), "native")
+        val pid = if (anr) {
+            val intent = android.content.Intent(targetContext, AnrFixture::class.java)
+                .addFlags(android.content.Intent.FLAG_RECEIVER_FOREGROUND).putExtra("run", run)
+            targetContext.sendOrderedBroadcast(intent, null)
+            val entered = File(targetContext.filesDir, run + ".anr-pid")
+            val limit = SystemClock.elapsedRealtime() + 10000
+            while (entered.length() == 0L && SystemClock.elapsedRealtime() < limit) Thread.sleep(50)
+            entered.readText().toInt()
+        } else {
+            val uri = Uri.parse("content://" + targetContext.packageName + ".encryptedcrash")
+            val reply = requireNotNull(targetContext.contentResolver.call(uri, "native-exit", run, null))
+            awaitDeath(requireNotNull(reply.getBinder("lifetime")), "native")
+            reply.getInt("pid")
+        }
+        val reason = if (anr) android.app.ApplicationExitInfo.REASON_ANR else android.app.ApplicationExitInfo.REASON_CRASH_NATIVE
         val manager = targetContext.getSystemService(android.content.Context.ACTIVITY_SERVICE) as android.app.ActivityManager
         var exit: android.app.ApplicationExitInfo? = null
-        val until = SystemClock.elapsedRealtime() + 22000
+        val until = SystemClock.elapsedRealtime() + if (anr) 65000 else 22000
         while (exit == null && SystemClock.elapsedRealtime() < until) {
             exit = manager.getHistoricalProcessExitReasons(targetContext.packageName, pid, 5).firstOrNull {
-                it.pid == pid && it.reason == android.app.ApplicationExitInfo.REASON_CRASH_NATIVE
+                it.pid == pid && it.reason == reason
             }
-            if (exit == null) Thread.sleep(100)
+            if (exit == null) { if (anr) closeFixtureDialog(); Thread.sleep(200) }
         }
-        val platform = requireNotNull(exit) { "platform did not report native crash" }
-        val expected = if (sdk >= 31) platform.traceInputStream?.use { input ->
+        val platform = requireNotNull(exit) { "platform did not report requested exit reason " + reason }
+        val expected = if (anr || sdk >= 31) platform.traceInputStream?.use { input ->
             val buf = ByteArray(1024 * 1024 + 1)
             var n = 0
             while (n < buf.size) {
@@ -252,10 +263,10 @@ class DiagnosticRunner : Instrumentation() {
         }.map(JournalProbe::read).filter { it.getInt("pid") == pid }
         val meta = records.single { it.getString("kind") == "PROCESS_EXIT" }
         val trace = records.single { it.getString("kind") == "EXIT_TRACE" }
-        check(meta.getString("reasonName") == "NATIVE_CRASH" && trace.getString("eventId") == meta.getString("eventId"))
+        check(meta.getString("reasonName") == (if (anr) "ANR" else "NATIVE_CRASH") && trace.getString("eventId") == meta.getString("eventId"))
         val status = trace.getString("traceStatus")
         val required = when {
-            sdk < 31 -> "unsupported_api"
+            !anr && sdk < 31 -> "unsupported_api"
             expected == null -> "not_provided"
             expected.isEmpty() -> "empty"
             expected.size > 1024 * 1024 -> "truncated"
@@ -287,6 +298,7 @@ class DiagnosticRunner : Instrumentation() {
                 "watchdog" -> watchdog()
                 "history" -> history()
                 "trace" -> trace(result)
+                "system-anr" -> trace(result, true)
                 "diag-export" -> diagnosticExport()
                 else -> error("unknown phase")
             }

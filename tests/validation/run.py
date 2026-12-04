@@ -20,6 +20,7 @@ SUITES = {
     "watchdog": ("DiagnosticRunner", "diagnostics", ("watchdog",)),
     "history": ("DiagnosticRunner", "diagnostics", ("history",)),
     "trace": ("DiagnosticRunner", "diagnostics", ("trace",)),
+    "system-anr": ("DiagnosticRunner", "diagnostics", ("system-anr",)),
     "diag-export": ("DiagnosticRunner", "diagnostics", ("diag-export",)),
 }
 
