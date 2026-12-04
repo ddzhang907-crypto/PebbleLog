@@ -167,6 +167,10 @@ As each capability is implemented, add tests for:
 
 H2 的工程 Smoke 验证库加载。V01-05 起，`full` 同时执行 mmap 跨窗、封存重开、ENOSPC 有效前缀及句柄回收，并在 Debug/R8 冷启动检查 Java/Kotlin 真实入队和同步 Flush。双环境轮转、强杀恢复和交叉读档按各自切片记录。完成 Native 测试构建后，用 `tests/native/cross-pages.ps1 -FourKb <4KB序列号> -SixteenKb <16KB序列号>` 在每端新建轮转段并传至另一端。`tests/native-delivery/verify.ps1 -Product -AllReportedAbis -Serial <模拟器序列号>` 对平台声明支持的产品 ABI 分别安装并启动 R8 宿主，使用实际加载库的 ABI 验证 Java/Kotlin/C/C++ 的共写回读。需要验收时缺少匹配设备或组件记 `BLOCKED`，实测段对齐、打包、加载或数据校验不合格记 `FAIL`。三层均有通过证据后才能将完整页面兼容性标为 `PASS`。
 
+### 收敛候选长稳
+
+`python tests/soak/run.py --offline --default emulator-5572 --encrypted emulator-5574` 使用两个独立 R8 测试宿主，默认各持续写入 86,400 秒。同一 PID 每半小时检查一次该时段的准入、顺序、同步和回读，并记录调用 p50/p95/p99、进程 CPU、Native 堆、fd 和磁盘峰值。结束后强停并换进程回读最后一个屏障。可用 `--seconds 20 --window 10` 检查脚本，也可附加 `--restart-windows` 覆盖反复重启。仅 `complete.json` 中的实际时长可以计入对应长稳验收。实体 ARM64/OEM 仍单独签收。
+
 ### v0.5 分层验证
 
 `./scripts/verify.ps1 -Level full -Serial <serial>` 构建核心、Sample 和可选模块，按已有源集运行 JVM 用例，并检查两份 Release AAR 的清单。授权用例独立执行，避免为普通 Sample 添加设备日志权限。专用测试 AVD 中的两个合成应用按不同 UID 实际读写，普通模拟器仅执行拒绝路径。[复验命令与覆盖表](../engineering/V05_SYSTEM_LOGS.md)

@@ -1,0 +1,15 @@
+plugins { id 'com.android.application' }
+apply from: rootProject.file('gradle/android-common.gradle')
+android {
+    namespace = 'dev.pebblelog.soak'
+    defaultConfig {
+        applicationId = 'dev.pebblelog.soak'
+        targetSdk = 35
+    }
+    buildTypes.release {
+        minifyEnabled = true
+        signingConfig = signingConfigs.debug
+        proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+    }
+}
+dependencies { implementation project(':pebblelog-android') }

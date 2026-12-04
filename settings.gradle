@@ -43,6 +43,11 @@ if (providers.gradleProperty('pebblelogValidation').isPresent()) {
     project(':validation').projectDir = file('tests/validation')
 }
 
+if (providers.gradleProperty('pebblelogSoak').isPresent()) {
+    include ':soak'
+    project(':soak').projectDir = file('tests/soak')
+}
+
 if (providers.gradleProperty('pebblelogBenchmark').isPresent()) {
     include ':benchmark'
     project(':benchmark').projectDir = file('tests/benchmark')
