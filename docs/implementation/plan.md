@@ -1,6 +1,6 @@
 # PebbleLog Implementation Plan
 
-> Status: Initial Harness bootstrap\
+> H0 已完成，初始化提交为 `7c5a1dc`。[验收记录](../engineering/H0_ACCEPTANCE.md)\
 > This plan is intentionally incremental. Do not implement all phases in one task.
 
 ## H0 — Repository and Ruler Bootstrap
@@ -9,18 +9,18 @@
 
 Tasks:
 
-- [ ] Add `.ruler/AGENTS.md`.
-- [ ] Add `.ruler/ruler.toml`.
-- [ ] Add the four source Skills under `.ruler/skills/`.
-- [ ] Add `docs/engineering/AI_HARNESS.md`.
-- [ ] Add current-architecture placeholder.
-- [ ] Add ADR and testing conventions.
-- [ ] Install/use the pinned Ruler version.
-- [ ] Run Ruler dry-run and inspect planned output.
-- [ ] Apply Ruler for Codex.
-- [ ] Verify root `AGENTS.md` and all four `.agents/skills/*/SKILL.md`.
-- [ ] Run Ruler a second time and check for unexpected drift.
-- [ ] Review Git diff and prepare one Harness bootstrap commit.
+- [x] Add `.ruler/AGENTS.md`.
+- [x] Add `.ruler/ruler.toml`.
+- [x] Add the four source Skills under `.ruler/skills/`.
+- [x] Add `docs/engineering/AI_HARNESS.md`.
+- [x] Add current-architecture placeholder.
+- [x] Add ADR and testing conventions.
+- [x] Install/use the pinned Ruler version.
+- [x] Run Ruler dry-run and inspect planned output.
+- [x] Apply Ruler for Codex.
+- [x] Verify root `AGENTS.md` and all four `.agents/skills/*/SKILL.md`.
+- [x] Run Ruler a second time and check for unexpected drift.
+- [x] Review Git diff and prepare one Harness bootstrap commit.
 
 **Acceptance:**
 
