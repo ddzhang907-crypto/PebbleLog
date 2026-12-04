@@ -48,7 +48,7 @@ Smoke 仅依赖 JNI 和系统 C 接口，CMake 使用 `ANDROID_STL=none` 且关�
 
 ## V01-01 产品入口
 
-`PebbleLog.init` 使用 Application Context 校验调用环境，将默认配置交给 Native，同一进程重复或并发初始化可复用结果。正式构建首次返回 `ENGINE_NOT_READY`，后台打开私有存储后可用 `getInitializationResult()` 查询 `READY` 或 `STORAGE_FAILED`。加载或链接失败返回 `NATIVE_LOAD_FAILED`。写入在尚未就绪时返回 `NOT_READY`，成功入队返回 `ACCEPTED`。[初始化](../../pebblelog-android/src/main/kotlin/dev/pebblelog/PebbleLog.kt) · [日志入口和状态码](../../pebblelog-android/src/main/kotlin/dev/pebblelog/Log.kt)
+`PebbleLog.init` 使用 Application Context 校验调用环境，将默认配置交给 Native，同一进程重复或并发初始化可复用结果。正式构建首次返回 `ENGINE_NOT_READY`，后台打开私有存储后可用 `getInitializationResult()` 查询 `READY` 或 `STORAGE_FAILED`。加载或链接失败返回 `NATIVE_LOAD_FAILED`。初始化前高级入口返回 `NOT_READY`，存储模式初始化返回后，入队成功返回 `ACCEPTED`。[初始化](../../pebblelog-android/src/main/kotlin/dev/pebblelog/PebbleLog.kt) · [日志入口和状态码](../../pebblelog-android/src/main/kotlin/dev/pebblelog/Log.kt)
 
 只有 `contract` 构建把同一写入路径连接到内存测试队列。JNI 按长度转换 Tag 和正文，保留内嵌 NUL，用 U+FFFD 替换孤立代理项并标记，正文超过 256 KiB 时按完整字符截断。队列在同一把锁内接管字节并分配序号，设备测试按序取出记录核对。Sample 默认测试普通 Debug，使用 `-PpebblelogContractTests` 选择契约测试。两种变体均可用 Wrapper 的 `tasks --all` 查询。[转换实现](../../pebblelog-android/src/main/cpp/utf8.cpp) · [契约测试](../../pebblelog-sample/src/androidTestContract/kotlin/dev/pebblelog/sample/IngressContractTest.kt)
 
@@ -111,6 +111,10 @@ Writer 默认每秒异步封帧。同步 Flush 和最终关闭分别以实际系
 ## 整应用磁盘预算
 
 跨进程预算锁串行化空间核对和实际文件扩展。默认总量 128 MiB，诊断、导出、损坏段分别受 16、32、8 MiB 分类上限约束。缓存最多 128 个产物和待发布文件。预算统计 SDK 目录内的逻辑字节及 mmap 预留窗口。损坏且身份不能核对的段保留并计费，宿主文件不作为回收候选。工作线程可用 `PebbleLog.setStorageBudget` 原子更新全应用策略，用 `getStorageUsage` 查询占用和本进程的空间状态。没有安全回收空间时拒绝扩展，导出失败清理临时文件。存储故障后宿主可在释放空间后关闭并重新初始化。
+
+## 初始化期间的准入
+
+存储模式的 `init` 在返回前建立现有有界 FIFO。数据与屏障使用相同的会话序号，后台准备文件和密钥期间 Writer 等待。成功打开后按接收顺序写出。打开失败会结束待写队列，并保留已接收、已同步水位和 `writerFailed` 供宿主核对。只有实际打开存储才报告 `READY`。
 
 ## 轮转与保留
 

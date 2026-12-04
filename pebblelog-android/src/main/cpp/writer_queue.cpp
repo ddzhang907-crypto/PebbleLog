@@ -37,7 +37,7 @@ uint64_t WriterQueue::now() const {
     return monotonicNanos();
 }
 
-bool WriterQueue::start(QueueLimits limits, WriterSink sink) {
+bool WriterQueue::start(QueueLimits limits, WriterSink sink, bool waitForSink) {
     if (ring_ || controls_ || !sink.write || !sink.flush || !limits.records || !limits.bytes ||
         !limits.controls || limits.reservedRecords > limits.records ||
         limits.reservedBytes > limits.bytes || limits.records > SIZE_MAX - limits.controls) return false;
@@ -53,8 +53,17 @@ bool WriterQueue::start(QueueLimits limits, WriterSink sink) {
     if (!condReady_) return false;
     limits_ = limits;
     sink_ = sink;
+    waitingForSink_ = waitForSink;
     started_ = pthread_create(&worker_, nullptr, run, this) == 0;
     return started_;
+}
+
+void WriterQueue::openSink(bool success) {
+    Lock lock(mutex_);
+    if (!waitingForSink_) return;
+    stats_.failed = !success;
+    waitingForSink_ = false;
+    pthread_cond_broadcast(&changed_);
 }
 
 WriterQueue::~WriterQueue() {
@@ -211,6 +220,8 @@ void* WriterQueue::run(void* queue) {
 
 void WriterQueue::consume() {
     pthread_mutex_lock(&mutex_);
+    while (waitingForSink_ && !stats_.closing) pthread_cond_wait(&changed_, &mutex_);
+    if (waitingForSink_) stats_.failed = true;
     const uint64_t interval = static_cast<uint64_t>(limits_.flushIntervalMillis) * 1000000;
     uint64_t lastDequeued = 0, lastFlushed = 0, due = 0;
     for (;;) {

@@ -1,6 +1,6 @@
 # v0.2 压缩、加密和导出
 
-宿主可以单独或组合启用两项配置。默认继续生成 v1。打开加密时，SDK 将 Logcat 镜像关闭，并在后台建立密钥和文件。首次调用返回 `ENGINE_NOT_READY`，等初始化结果变为 `READY` 后写入。密钥准备失败返回 `ENCRYPTION_UNAVAILABLE`。运行中若 Writer 失败，可查看统计中的 `writerFailed` 和 `lastEncryptionError`。
+宿主可以单独或组合启用两项配置。默认继续生成 v1。打开加密时，SDK 将 Logcat 镜像关闭，并在后台建立密钥和文件。首次调用返回 `ENGINE_NOT_READY` 后可立即入队，后台取得密钥后才开始持久化。密钥准备失败返回 `ENCRYPTION_UNAVAILABLE`。运行中若 Writer 失败，可查看统计中的 `writerFailed` 和 `lastEncryptionError`。
 
 ```kotlin
 val config = PebbleLog.Config.Builder()

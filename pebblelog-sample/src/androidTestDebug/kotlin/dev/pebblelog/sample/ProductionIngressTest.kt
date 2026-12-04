@@ -24,6 +24,57 @@ class ProductionIngressTest {
         assertEquals(PebbleLog.InitResult.READY, PebbleLog.getInitializationResult())
     }
 
+    @Test fun firstCallsEnterTheSameBoundedQueueWhileStorageOpens() {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext
+        val fileRoot = java.io.File.createTempFile("opening-", ".file", app.cacheDir)
+        val tag = "first-" + SystemClock.elapsedRealtimeNanos()
+        try {
+            for (success in listOf(true, false)) {
+                val release = java.util.concurrent.CountDownLatch(1)
+                val delayed = object : android.content.ContextWrapper(app) {
+                    override fun getApplicationContext(): android.content.Context = this
+                    override fun getNoBackupFilesDir(): java.io.File {
+                        check(release.await(10, java.util.concurrent.TimeUnit.SECONDS))
+                        return if (success) app.noBackupFilesDir else fileRoot
+                    }
+                }
+                val cfg = PebbleLog.Config.Builder().setLogcatEnabled(false).setQueueMaxRecords(2).build()
+                assertEquals(PebbleLog.InitResult.ENGINE_NOT_READY, PebbleLog.init(delayed, cfg))
+                try {
+                    assertTrue(Log.i(tag, "one") > 0)
+                    assertEquals(LogResult.ACCEPTED, LogAdmission.i(tag, "two"))
+                    assertEquals(LogResult.QUEUE_FULL, Log.i(tag, "full"))
+                    assertEquals(2L, PebbleLog.getStatistics()!!.lastAccepted)
+                    assertEquals(0L, PebbleLog.getStatistics()!!.lastWritten)
+                } finally { release.countDown() }
+                val until = SystemClock.elapsedRealtime() + 7000
+                while (PebbleLog.getInitializationResult() == PebbleLog.InitResult.ENGINE_NOT_READY &&
+                    SystemClock.elapsedRealtime() < until) Thread.sleep(2)
+                if (success) {
+                    assertEquals(PebbleLog.InitResult.READY, PebbleLog.getInitializationResult())
+                    assertEquals(PebbleLog.OperationResult.COMPLETED, PebbleLog.flush(true))
+                    assertEquals(2L, PebbleLog.getStatistics()!!.lastSynced)
+                    assertEquals(PebbleLog.OperationResult.COMPLETED, PebbleLog.close())
+                    val records = app.noBackupFilesDir.resolve("pebblelog").walkTopDown()
+                        .filter { it.name.endsWith(".pblog") && !it.name.endsWith(".partial.pblog") }
+                        .flatMap { StorageReadProbe.read(it).asSequence() }
+                        .filter { String(it.tag, Charsets.UTF_8) == tag }
+                        .map { String(it.message, Charsets.UTF_8) }.toList()
+                    assertEquals(listOf("one", "two"), records)
+                } else {
+                    assertEquals(PebbleLog.InitResult.STORAGE_FAILED, PebbleLog.getInitializationResult())
+                    assertTrue(PebbleLog.getStatistics()!!.writerFailed)
+                    assertEquals(0L, PebbleLog.getStatistics()!!.lastSynced)
+                    assertTrue(Log.i(tag, "failed") < 0)
+                    PebbleLog.close()
+                }
+            }
+        } finally {
+            PebbleLog.close()
+            fileRoot.delete()
+        }
+    }
+
     @Test fun facadeRulesMirrorAndFallback() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val base = "PB" + SystemClock.elapsedRealtimeNanos().toString(16)

@@ -129,6 +129,7 @@ object PebbleLog {
     }
 
     private fun openInBackground(app: Context, config: Config): InitResult {
+        if (!NativeBridge.nativeBeginIngress()) return InitResult.STORAGE_FAILED
         opening = true
         val worker = Runnable {
             val result = try {
@@ -150,7 +151,10 @@ object PebbleLog {
                 LogcatHook.start(config.options.hook)
                 Diagnostics.start(app, config.options)
             }
-            if (result != InitResult.READY && config.options.encryption) FrameCrypto.end()
+            if (result != InitResult.READY) {
+                NativeBridge.nativeAbortIngress()
+                if (config.options.encryption) FrameCrypto.end()
+            }
             // @JvmStatic synchronized init uses the JVM class monitor.
             synchronized(PebbleLog::class.java) {
                 initialization = result
@@ -161,9 +165,11 @@ object PebbleLog {
             Thread(worker, "PebbleLog-init").start()
             InitResult.ENGINE_NOT_READY
         } catch (_: OutOfMemoryError) {
+            NativeBridge.nativeAbortIngress()
             opening = false
             InitResult.STORAGE_FAILED
         } catch (_: SecurityException) {
+            NativeBridge.nativeAbortIngress()
             opening = false
             InitResult.STORAGE_FAILED
         }
@@ -295,7 +301,6 @@ object PebbleLog {
         if (state == InitResult.CLOSING || state == InitResult.CLOSED) return LogResult.CLOSED
         val config = activeConfig ?: return LogResult.NOT_READY
         if (priority < config.minimumFor(tag, activeMinimum)) return LogResult.FILTERED
-        if (opening) return LogResult.NOT_READY
         if (state == InitResult.DISABLED || state == InitResult.ENCRYPTION_UNAVAILABLE ||
             ((state == InitResult.NATIVE_LOAD_FAILED || state == InitResult.STORAGE_FAILED) && !config.options.mirror))
             return LogResult.UNAVAILABLE

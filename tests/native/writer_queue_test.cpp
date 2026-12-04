@@ -248,6 +248,21 @@ void periodicAndClose() {
     CHECK(closing.close(deadline()) == F::Completed && closing.stats().synced == 1);
 }
 
+void opening(bool succeeds) {
+    Sink sink;
+    WriterQueue q;
+    CHECK(q.start({2, 64, 0, 0, 2}, sink.callbacks(), true));
+    uint8_t first = 1, second = 2;
+    CHECK(q.offer(record(4, &first)) == kAccepted && q.offer(record(4, &second)) == kAccepted);
+    CHECK(q.offer(record(4, &first)) == kQueueFull);
+    CHECK(q.stats().accepted == 2 && q.stats().written == 0);
+    q.openSink(succeeds);
+    CHECK(q.close(deadline()) == (succeeds ? F::Completed : F::Failed));
+    CHECK(sink.records.size() == (succeeds ? 2U : 0U));
+    if (succeeds) CHECK(sink.records[0].value == 1 && sink.records[1].value == 2 && q.stats().synced == 2);
+    else CHECK(q.stats().failed && q.stats().synced == 0);
+}
+
 void producers() {
     Sink sink;
     WriterQueue q;
@@ -283,6 +298,8 @@ int main() {
     failures(false);
     failures(true);
     periodicAndClose();
+    opening(true);
+    opening(false);
     producers();
     std::puts("PASS writer queue: quotas x3, publication, barriers, deadlines, self-flush x2, failures x2, 4 producers");
 }

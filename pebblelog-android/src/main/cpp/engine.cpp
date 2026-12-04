@@ -12,7 +12,7 @@ namespace {
 
 struct Session {
     unsigned references = 1;
-    bool stopRecovery = false;
+    bool stopRecovery = false, storageReady = false;
     RecoveryReport recovery;
     SegmentStore store;
     WriterQueue queue;
@@ -120,35 +120,76 @@ EngineStats engineStats() {
     return current->stats();
 }
 
-bool startEngine(const char* root, size_t maxFileBytes, uint64_t maxStorageBytes, uint32_t retentionDays, uint32_t features, const uint8_t* descriptor, const char* cachePath) {
-    Guard launch(starting);
+namespace {
+bool prepareIngress() {
     {
         Lease active;
         if (active.session) return !active.session->queue.stats().closing;
     }
-    {
-        Guard lock(registry);
-        missing = kNotReady;
-    }
-    char process[NAME_MAX + 1]{};
     void* storage = malloc(sizeof(Session));
-    auto* s = storage ? new(storage) Session() : nullptr;
+    auto* session = storage ? new(storage) Session() : nullptr;
     uint32_t records, bytes, interval;
     queueSettings(records, bytes, interval);
     const QueueLimits limits{records, bytes, records / 16 < 256 ? records / 16 : 256,
         bytes / 16 < 256 * 1024 ? bytes / 16 : 256 * 1024, 8, interval};
-    const bool ready = s && processName(process) && s->store.open(root, process, maxFileBytes, maxStorageBytes, retentionDays, features, descriptor, cachePath) &&
-                       s->queue.start(limits, s->store.sink());
+    if (!session || !session->queue.start(limits, session->store.sink(), true)) {
+        release(session);
+        Guard lock(registry);
+        missing = kUnavailable;
+        return false;
+    }
+    Guard lock(registry);
+    current = session;
+    return true;
+}
+
+void abortOpening(Session* session) {
+    if (!session || __atomic_load_n(&session->storageReady, __ATOMIC_ACQUIRE)) return;
+    session->queue.openSink(false);
+    session->queue.close(monotonicNanos() + 5000000000ULL);
+    Session* detached = nullptr;
     {
         Guard lock(registry);
-        if (ready) {
-            __atomic_add_fetch(&s->references, 1U, __ATOMIC_RELAXED);
-            current = s;
-        } else missing = kUnavailable;
+        if (current == session) {
+            last = session->stats();
+            missing = kUnavailable;
+            detached = current;
+            current = nullptr;
+        }
     }
-    if (ready) launchRecovery(s);
-    else release(s);
-    return ready;
+    release(detached);
+}
+}  // namespace
+
+bool startIngress() {
+    Guard lock(starting);
+    return prepareIngress();
+}
+
+void cancelStorageOpen() {
+    Guard lock(starting);
+    Lease active;
+    abortOpening(active.session);
+}
+
+bool startEngine(const char* root, size_t maxFileBytes, uint64_t maxStorageBytes, uint32_t retentionDays, uint32_t features, const uint8_t* descriptor, const char* cachePath) {
+    Guard lock(starting);
+    if (!prepareIngress()) return false;
+    Lease active;
+    Session* session = active.session;
+    if (!session) return false;
+    if (__atomic_load_n(&session->storageReady, __ATOMIC_ACQUIRE)) return true;
+    char process[NAME_MAX + 1]{};
+    if (!processName(process) || !session->store.open(root, process, maxFileBytes, maxStorageBytes,
+            retentionDays, features, descriptor, cachePath)) {
+        abortOpening(session);
+        return false;
+    }
+    __atomic_store_n(&session->storageReady, true, __ATOMIC_RELEASE);
+    session->queue.openSink(true);
+    __atomic_add_fetch(&session->references, 1U, __ATOMIC_RELAXED);
+    launchRecovery(session);
+    return true;
 }
 
 int admissionEngine(int priority, const uint8_t* tag, size_t tagSize) {
@@ -195,7 +236,8 @@ int writeCaptured(int priority, int source, uint16_t flags, const uint8_t* tag, 
 
 bool visitEngineSnapshot(SnapshotVisit visit, void* context) {
     Lease active;
-    return active.session && active.session->store.snapshot(visit, context);
+    return active.session && __atomic_load_n(&active.session->storageReady, __ATOMIC_ACQUIRE) &&
+           active.session->store.snapshot(visit, context);
 }
 
 FlushResult flushEngine(bool synchronous, uint64_t deadline) {

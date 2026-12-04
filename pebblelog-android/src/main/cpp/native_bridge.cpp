@@ -31,6 +31,9 @@ jint initialize(JNIEnv* env, jclass, jbyteArray config) {
 #endif
 }
 
+jboolean beginIngress(JNIEnv*, jclass) { return startIngress(); }
+void abortIngress(JNIEnv*, jclass) { cancelStorageOpen(); }
+
 jboolean openStorage(JNIEnv* env, jclass, jstring path, jstring cachePath, jint maxFileBytes, jlong maxStorageBytes, jint retentionDays, jint features, jbyteArray wrapped) {
     char root[PATH_MAX], cache[PATH_MAX];
     uint8_t descriptor[format::kDescriptorBytes];
@@ -122,6 +125,8 @@ jlongArray statistics(JNIEnv* env, jclass) {
 const JNINativeMethod methods[] = {
     {"nativeInit", "([B)I", reinterpret_cast<void*>(initialize)},
     {"nativeConfigure", "([I[Ljava/lang/String;[I)Z", reinterpret_cast<void*>(configure)},
+    {"nativeBeginIngress", "()Z", reinterpret_cast<void*>(beginIngress)},
+    {"nativeAbortIngress", "()V", reinterpret_cast<void*>(abortIngress)},
     {"nativeOpen", "(Ljava/lang/String;Ljava/lang/String;IJII[B)Z", reinterpret_cast<void*>(openStorage)},
     {"nativeFlush", "(ZJ)I", reinterpret_cast<void*>(flushStorage)},
     {"nativeHookStats", "()[J", reinterpret_cast<void*>(hookStatistics)},

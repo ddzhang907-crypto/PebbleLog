@@ -10,7 +10,7 @@ PebbleLog.Config config = new PebbleLog.Config.Builder()
 PebbleLog.InitResult state = PebbleLog.init(context, config);
 ```
 
-首次打开私有存储在后台进行。宿主可在业务工作线程查询 `getInitializationResult()`，就绪后调用 `Log.i("Sync", "completed")`。Kotlin 支持 `Log.dLazy("Sync") { buildMessage() }`，过滤后才构造消息。同配置重复初始化可复用结果，配置冲突返回 `CONFIG_CONFLICT`。默认 INFO，debuggable 宿主默认 DEBUG；精确 Tag 规则优先于最长前缀。
+首次打开私有存储在后台进行。`init` 返回 `ENGINE_NOT_READY` 后可立即调用 `Log.i("Sync", "started")`。记录进入同一条有界 FIFO，队满会立即返回负值。查询 `getInitializationResult()` 可获知实际落盘条件，工作线程的 `flush(true)` 可确认已同步范围。Kotlin 支持 `Log.dLazy("Sync") { buildMessage() }`，过滤后才构造消息。同配置重复初始化可复用结果，配置冲突返回 `CONFIG_CONFLICT`。默认 INFO，debuggable 宿主默认 DEBUG；精确 Tag 规则优先于最长前缀。
 
 普通 `Log` 在实际入队或镜像成功时返回正值，过滤返回 0，失败返回负值。原来用 `Log.i(...) > 0` 的业务判断可以保留。要区分入队和仅 Logcat，请用 `LogAdmission.i(tag, message)` 并与 `LogResult` 比较，入队后的持久性由同步屏障确认。Java 的 `Log.d(tag, null)` 会返回参数错误。`wtf` 记录 ASSERT。
 

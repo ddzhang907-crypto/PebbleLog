@@ -40,7 +40,8 @@ public:
     WriterQueue& operator=(const WriterQueue&) = delete;
 
     // Start once before sharing. Destroy only after all external callers have left.
-    bool start(QueueLimits limits, WriterSink sink);
+    bool start(QueueLimits limits, WriterSink sink, bool waitForSink = false);
+    void openSink(bool success);
     int offer(const RecordView& record, uint64_t* acceptedSequence = nullptr, bool nonblocking = false);
     FlushResult flush(bool synchronous, uint64_t deadlineNanos);
     FlushResult close(uint64_t deadlineNanos);
@@ -75,7 +76,7 @@ private:
     pthread_mutex_t mutex_ = PTHREAD_MUTEX_INITIALIZER;
     pthread_cond_t changed_{};
     pthread_t worker_{};
-    bool started_ = false, stopped_ = false, condReady_ = false;
+    bool started_ = false, stopped_ = false, condReady_ = false, waitingForSink_ = false;
     QueueLimits limits_{};
     WriterSink sink_{};
     QueueStats stats_{};
