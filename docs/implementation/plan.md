@@ -64,7 +64,7 @@ Tasks:
   - [x] Gradle Wrapper、Kotlin Library、Sample 与 C++17 JNI Smoke 已落地，Debug/Release AAR 和 APK 构建通过。按批准的 API 37.0 编译，minSdk 23、targetSdk 37。
   - [x] Java/Kotlin 字节码、静态 JNI 签名、三个 ABI 的 ELF 与最终 APK ZIP 对齐均已核实。4 KB 真机通过 Debug、R8 Release 和两条 Instrumentation 用例。
   - [x] 在 API 35 的 16 KB AVD 和 API 34 的 4 KB AVD 安装同一套 Debug、R8 Release 产物。实测页大小、JNI 加载、运算及 Debug 设备用例均已通过。
-- [ ] H2-03 创建 `scripts/doctor.ps1`，核对指定版本、SDK 组件、ADB 设备和实际页大小，报告缺项。
+- [x] H2-03 创建 `scripts/doctor.ps1`，核对指定版本、SDK 组件、ADB 设备和实际页大小，报告缺项。
 - [ ] H2-04 创建 `scripts/run-sample.ps1`，按设备序列号安装、启动 Sample，保留运行结果和 Logcat。
 - [ ] H2-05 创建 `scripts/verify.ps1` 和 `scripts/collect-evidence.ps1`，从工程发现真实任务，支持 fast/device/full，将构建、测试和设备证据归档到 `artifacts/test-runs/<run-id>/`。
 
