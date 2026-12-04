@@ -109,7 +109,10 @@ internal object Exporter {
         return root
     }
 
-    internal fun visitRows(root: File, cfg: ExportConfig, emit: (String) -> Unit): List<SegmentCoverage> {
+    internal fun visitRows(root: File, cfg: ExportConfig, emit: (String) -> Unit): List<SegmentCoverage> =
+        visitTimedRows(root, cfg) { line, _ -> emit(line) }
+
+    internal fun visitTimedRows(root: File, cfg: ExportConfig, emit: (String, Long) -> Unit): List<SegmentCoverage> {
         val coverage = mutableListOf<SegmentCoverage>()
         Snapshot().use { own ->
             if (PebbleLog.getInitializationResult() == PebbleLog.InitResult.READY) {
@@ -164,7 +167,7 @@ internal object Exporter {
         } finally { temp.delete() }
     }
 
-    private fun collect(root: File, cfg: ExportConfig, own: Snapshot, coverage: MutableList<SegmentCoverage>, emit: (String) -> Unit) {
+    private fun collect(root: File, cfg: ExportConfig, own: Snapshot, coverage: MutableList<SegmentCoverage>, emit: (String, Long) -> Unit) {
         val dirs = if (root.exists()) root.list() else emptyArray()
         if (dirs == null) {
             coverage.add(SegmentCoverage(cfg.process, cfg.fileId, "directory_unreadable"))
@@ -204,7 +207,7 @@ internal object Exporter {
     }
 
     private fun decode(file: File, fd: Int, limit: Long, stem: String, id: String, process: String,
-                       partial: Boolean, cfg: ExportConfig, emit: (String) -> Unit): SegmentCoverage {
+                       partial: Boolean, cfg: ExportConfig, emit: (String, Long) -> Unit): SegmentCoverage {
         var first: Long? = null
         var last: Long? = null
         var exported = 0L
@@ -219,7 +222,7 @@ internal object Exporter {
                 val line = if (cfg.format == ExportFormat.JSONL)
                     """{"process":$p,"fileId":"$id","sequence":$sequence,"wallMillis":$wall,"elapsedNanos":$elapsed,"pid":$pid,"tid":$tid,"level":$level,"source":$source,"flags":$flags,"tag":$t,"message":$m}"""
                 else "$wall $p $pid/$tid #$sequence level=$level source=$source flags=$flags $t $m"
-                emit(line)
+                emit(line, wall)
                 exported++
             }
             true

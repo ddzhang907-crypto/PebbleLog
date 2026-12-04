@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import subprocess
 import uuid
+from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[2]
 PACKAGE = "dev.pebblelog.validation.crypto"
@@ -78,6 +79,23 @@ def main():
                     check = subprocess.run([args.cli.resolve(), "--jsonl", original], capture_output=True)
                     assert check.returncode == 2 and not check.stdout and b"diagnostic=key_required" in check.stderr
                     (folder / f"{serial}-cli.log").write_bytes(check.stderr)
+            support = re.search(r"^INSTRUMENTATION_RESULT: supportZip=([A-Za-z0-9+/=]+)$", result, re.M)
+            if phase == "diag-export":
+                assert support
+                product = folder / (serial + "-support.zip")
+                product.write_bytes(base64.b64decode(support[1], validate=True))
+                with ZipFile(product) as archive:
+                    manifest = json.loads(archive.read("coverage.json"))
+                    events = [json.loads(s) for s in archive.read("diagnostics.jsonl").splitlines()]
+                    rows = [json.loads(s) for s in archive.read("logs.jsonl").splitlines()]
+                    assert manifest["status"] == "PARTIAL" and manifest["records"] == len(rows) == 2
+                    assert manifest["events"] == len(events) == 1 and events[0]["kind"] == "JAVA_CRASH"
+                    assert "unreadable_diagnostic" in [x["reason"] for x in manifest["diagnosticIssues"]]
+                    assert not manifest["includeTraceData"] and "dataBase64" not in events[0]
+                    assert sorted(x["message"] for x in rows) == [folder.name + "/earlier", folder.name + "/encrypted"]
+                    times = [row["wallMillis"] for row in rows]
+                    assert manifest["fromTime"] <= min(times) == manifest["earliestLogMillis"]
+                    assert manifest["toTime"] >= max(times) == manifest["latestLogMillis"]
             trace = re.search(r"INSTRUMENTATION_RESULT: trace=(\w+ bytes=\d+)", result)
             if trace:
                 print(serial, trace[1], flush=True)

@@ -161,7 +161,7 @@ class DiagnosticRunner : Instrumentation() {
         return got to rows
     }
 
-    private fun diagnosticExport() {
+    private fun diagnosticExport(report: Bundle) {
         val begin = System.currentTimeMillis()
         val app = targetContext
         val cfg = PebbleLog.Config.Builder().setLogcatEnabled(false).build()
@@ -204,6 +204,22 @@ class DiagnosticRunner : Instrumentation() {
             val damaged = exported(request.copy(maxContextRecords = 0))
             check(damaged.first.status == ExportStatus.PARTIAL && damaged.first.issues.any { it.reason == "unreadable_diagnostic" })
             check(damaged.second.size == 1)
+            val beforeCache = File(app.cacheDir, "pebblelog-exports").list()?.toSet()
+            val bundle = java.io.ByteArrayOutputStream()
+            val range = SupportRequest(begin, System.currentTimeMillis(), proc, includeDiagnostics = true)
+            val support = SupportBundle.write(app, range, bundle)
+            check(support.status == ExportStatus.PARTIAL && support.events == 1 && support.records == 2L && support.gaps > 0)
+            val encoded = bundle.toByteArray()
+            report.putString("supportZip", android.util.Base64.encodeToString(encoded, android.util.Base64.NO_WRAP))
+            var failed = false
+            val broken = object : java.io.OutputStream() {
+                override fun write(value: Int): Unit = throw java.io.IOException("synthetic_destination")
+            }
+            try { SupportBundle.write(app, range, broken) } catch (_: java.io.IOException) { failed = true }
+            check(failed)
+            val retry = SupportBundle.write(app, range.copy(includeDiagnostics = false), java.io.ByteArrayOutputStream())
+            check(retry.events == 0 && retry.records == 2L)
+            check(File(app.cacheDir, "pebblelog-exports").list()?.toSet() == beforeCache)
         } finally { check(corrupt.delete()) }
         check(app.packageName == "dev.pebblelog.validation.crypto")
         java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null); deleteEntry("dev.pebblelog.frame-master.v1") }
@@ -299,7 +315,7 @@ class DiagnosticRunner : Instrumentation() {
                 "history" -> history()
                 "trace" -> trace(result)
                 "system-anr" -> trace(result, true)
-                "diag-export" -> diagnosticExport()
+                "diag-export" -> diagnosticExport(result)
                 else -> error("unknown phase")
             }
             result.putString("diagnostics", "PASS")

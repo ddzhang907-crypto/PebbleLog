@@ -49,6 +49,12 @@ val accepted = PebbleLog.exportLogs(context, ExportConfig(process = context.pack
 
 在工作线程调用 `PebbleLog.getStorageUsage(context)` 可查总量、五类占用和最近空间状态。可用 `PebbleLog.setStorageBudget(context, StorageBudget())` 设置或恢复跨进程默认值。一个进程的单段 8 MiB、日志留存 64 MiB 仍由 `Config.Builder` 调整。用户正在导出或未知原件占满预算时，查看 `TOTAL_LIMIT`、`DAMAGED_LIMIT`、`EXPORT_LIMIT` 等原因，释放空间后重试。
 
+## 现场保存与分享
+
+Sample 中选择最近 1 小时、24 小时或 7 天，按需加入故障诊断及原始 Trace，点击“选择位置并保存”。系统文件选择器返回文件后，点击“分享已保存的文件”选择接收应用。ZIP 可直接在桌面打开；`logs.jsonl` 是记录，`diagnostics.jsonl` 保存选中的事件，`coverage.json` 给出请求及实际时间、进程、段、记录数和遗漏原因。
+
+第三方 UI 在工作线程调用 `SupportBundle.write(context, request, outputStream)`。流由宿主关闭，可以直接使用系统文件提供方的目标流。返回 `PARTIAL` 时仍交付已验证数据和覆盖清单，目标写入异常时提示用户重试。默认只包含日志。核心 AAR 无界面与存储权限要求。
+
 ## 验收范围
 
 | 结果 | 项目 |

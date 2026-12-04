@@ -36,6 +36,9 @@ flowchart LR
     Journal --> DiagExport["诊断 JSONL 与已验日志上下文"]
     Store -->|"本进程固定前缀 / 其他进程封存段"| Parser["共享 C++ Parser"]
     Parser --> Export["私有缓存 · 文本或 JSONL"]
+    Parser --> Bundle["支持 ZIP · 日志、可选诊断、范围与遗漏"]
+    Journal --> Bundle
+    Bundle --> Destination["宿主指定的输出流"]
     Parser --> Desktop["桌面 CLI · 文本、JSONL 或校验"]
     Encode -->|"contract 构建"| Capture["有界测试队列"]
     Host --> Smoke["NativeSmoke"]

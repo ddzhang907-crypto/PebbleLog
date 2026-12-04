@@ -73,43 +73,47 @@ internal object DiagnosticExporter {
         if (cfg.fromTime > cfg.toTime || cfg.process?.isBlank() == true || (cfg.pid != null && cfg.pid <= 0) ||
             cfg.maxEvents !in 1..64 || cfg.maxContextRecords !in 0..128 || cfg.precedingMillis !in 0..600000L)
             return DiagnosticExportResult(ExportStatus.INVALID_REQUEST, null)
-        val issues = mutableListOf<DiagnosticIssue>()
-        val files = files(app, cfg, issues)
         val dest = File(app.cacheDir, "pebblelog-exports")
         if (dest.canonicalFile != File(app.cacheDir.canonicalFile, dest.name) || (!dest.isDirectory && !dest.mkdir()))
             throw IOException("cache_directory")
         val stem = "pb-diag-" + UUID.randomUUID()
         val temp = File(dest, stem + ".pending")
         val output = File(dest, stem + ".jsonl")
+        if (!BudgetOutput.createExport(app, temp)) throw IOException("cache_create")
+        try {
+            val result = BudgetOutput.text(app, temp).use { writer ->
+                writeRows(app, cfg) { line -> writer.write(line); writer.newLine() }
+            }
+            if (!temp.renameTo(output)) throw IOException("cache_publish")
+            return result.copy(file = output)
+        } finally { temp.delete() }
+    }
+
+    internal fun writeRows(app: Context, cfg: DiagnosticExportConfig, emit: (String) -> Unit): DiagnosticExportResult {
+        val issues = mutableListOf<DiagnosticIssue>()
+        val files = files(app, cfg, issues)
         var emitted = 0
         var omitted = 0
         var incomplete = false
-        if (!BudgetOutput.createExport(app, temp)) throw IOException("cache_create")
-        try {
-            BudgetOutput.text(app, temp).use { writer ->
-                for (file in files) {
-                    val event = try { DiagnosticJournal.read(file) }
-                    catch (e: FrameKeyException) {
-                        issues.add(DiagnosticIssue(file.name, "key_" + e.failure.name.lowercase())); continue
-                    } catch (_: javax.crypto.BadPaddingException) {
-                        issues.add(DiagnosticIssue(file.name, "authentication_failed")); continue
-                    } catch (_: Exception) {
-                        issues.add(DiagnosticIssue(file.name, "unreadable_diagnostic")); continue
-                    }
-                    if ((cfg.process != null && cfg.process != event.getString("process")) ||
-                        (cfg.pid != null && cfg.pid != event.getInt("pid"))) continue
-                    if (emitted >= cfg.maxEvents) { omitted++; continue }
-                    if (!cfg.includeTraceData) event.remove("dataBase64")
-                    if (cfg.maxContextRecords > 0 && correlate(app, cfg, event)) incomplete = true
-                    writer.write(event.toString())
-                    writer.write("\n")
-                    emitted++
-                }
+        for (file in files) {
+            val event = try { DiagnosticJournal.read(file) }
+            catch (e: FrameKeyException) {
+                issues.add(DiagnosticIssue(file.name, "key_" + e.failure.name.lowercase())); continue
+            } catch (_: javax.crypto.BadPaddingException) {
+                issues.add(DiagnosticIssue(file.name, "authentication_failed")); continue
+            } catch (_: Exception) {
+                issues.add(DiagnosticIssue(file.name, "unreadable_diagnostic")); continue
             }
-            if (!temp.renameTo(output)) throw IOException("cache_publish")
-        } finally { temp.delete() }
+            if ((cfg.process != null && cfg.process != event.getString("process")) ||
+                (cfg.pid != null && cfg.pid != event.getInt("pid"))) continue
+            if (emitted >= cfg.maxEvents) { omitted++; continue }
+            if (!cfg.includeTraceData) event.remove("dataBase64")
+            if (cfg.maxContextRecords > 0 && correlate(app, cfg, event)) incomplete = true
+            emit(event.toString())
+            emitted++
+        }
         val status = if (incomplete || omitted > 0 || issues.isNotEmpty()) ExportStatus.PARTIAL else ExportStatus.COMPLETE
-        return DiagnosticExportResult(status, output, emitted, omitted, issues.toList())
+        return DiagnosticExportResult(status, null, emitted, omitted, issues.toList())
     }
 
     private fun correlate(app: Context, cfg: DiagnosticExportConfig, event: JSONObject): Boolean {
