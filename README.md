@@ -1,6 +1,6 @@
 # PebbleLog
 
-PebbleLog（石记）是面向 Android 的轻量级本地日志与异常诊断 SDK 项目。它的目标是让应用在设备上留存 Java 和 C/C++ 日志，在用户报告问题时，开发者可以按时间和进程导出记录，还原异常发生前的经过。
+PebbleLog（石记）是面向 Android 的轻量级本地日志与异常诊断 SDK 项目。它的目标是让应用在设备上留存来自 Java、Kotlin 和 C/C++ 的日志，在用户报告问题时，开发者可以按时间和进程导出记录，还原异常发生前的经过。
 
 ## 项目状态与开发路线
 
@@ -9,7 +9,7 @@ PebbleLog（石记）是面向 Android 的轻量级本地日志与异常诊断 S
 | 阶段 | 范围 | 状态 |
 |---|---|---|
 | H0 工程基础 | Codex 协作规则、Ruler 配置、四个工作流 Skill 和验收报告 | 已提交 |
-| v0.1 核心日志引擎 | Java Log API、JNI 桥接、C/C++ 日志入口、mmap 存储与恢复、基础导出 | 规划中 |
+| v0.1 核心日志引擎 | Java/Kotlin 共用的 Log API、JNI 桥接、C/C++ 日志入口、mmap 存储与恢复、基础导出 | 规划中 |
 | v0.2 压缩与加密 | 按需启用日志批次压缩和 AES-GCM 加密 | 规划中 |
 | v0.3 异常诊断 | 将 Java Crash、主线程疑似卡死及系统可提供的 ANR / Native Crash 记录与故障前的日志关联 | 规划中 |
 | v0.4 进程级 liblog Hook | 在 Android API 30 及以上显式启用，采集当前进程经 liblog 输出的日志 | 规划中 |
@@ -17,11 +17,11 @@ PebbleLog（石记）是面向 Android 的轻量级本地日志与异常诊断 S
 
 ## 目标架构
 
-Java 门面计划沿用 `android.util.Log` 常用方法的调用习惯。Java 日志经 JNI 进入 C++ 引擎，NDK 模块则直接通过原生接口写入同一引擎。普通日志的目标数据流如下。
+Android 管理层计划使用 Kotlin 实现。Java 和 Kotlin 应用共用 `dev.pebblelog.Log`，Java 用户可以沿用 `Log.d(tag, message)` 等静态调用。管理层日志经 JNI 进入 C++17 引擎，NDK 模块通过原生接口直接写入同一引擎。[语言决策](docs/adr/0001-kotlin-android-layer.md)
 
 ```mermaid
 flowchart TD
-    Java["Java Log 门面"] --> JNI["JNI 桥接"]
+    Log["Java/Kotlin 公共 Log API"] --> JNI["JNI 桥接"]
     JNI --> Queue["C++ 日志引擎的有界队列"]
     Native["C/C++ 日志接口"] --> Queue
     Queue --> Writer["单个后台写线程"]

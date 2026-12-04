@@ -6,7 +6,7 @@
 > **状态：** 需求与架构基线，待实现方案细化\
 > **目标读者：** Codex、Claude Code 及其他 AI Coding Agent、Android /
 > NDK 开发者\
-> **首选语言：** Java + C++\
+> **实现语言：** Kotlin（Android 管理层）+ C++17（Native 核心）\
 > **目标平台：** Android\
 > **核心关键词：** mmap、Native
 > Logger、JNI、异步写入、压缩、加密、Crash、ANR、Logcat
@@ -24,7 +24,7 @@
 
 1.  **先理解，再改代码。**
     首次进入仓库时，先检查目录、构建脚本、Gradle/AGP、NDK、CMake、现有代码和测试，不要假设仓库为空。
-2.  **先做垂直切片。** 优先完成"Java 调用 → JNI → Native 队列 → mmap
+2.  **先做垂直切片。** 优先完成"Java/Kotlin 调用 → JNI → Native 队列 → mmap
     文件 → 解码验证"的最小闭环，再增加功能。
 3.  **每个阶段都必须可构建、可运行、可验证。**
     不允许先写大量代码，最后才尝试编译。
@@ -74,7 +74,7 @@ Agent 首次接手后，先输出或创建：
 
 PebbleLog 是一个面向 Android 开发者的轻量级本地日志与异常诊断 SDK。
 
-它以 Native C++ 日志引擎和文件映射存储为核心，通过 Java 门面、C/C++
+它以 C++17 日志引擎和文件映射存储为核心，通过 Java/Kotlin 共用的日志门面、C/C++
 API、可选 Logcat
 采集和异常诊断模块，帮助应用开发者低成本地获得稳定、可导出、可分析的本地日志。
 
@@ -87,7 +87,7 @@ API、可选 Logcat
 
 ### G1：低接入成本
 
--   提供与 Android `Log` 类似的 Java API。
+-   提供 Java 和 Kotlin 均可直接调用的 JVM API，保留 Android `Log` 的 Java 静态调用形式。
 -   常用 `v/d/i/w/e` 调用尽可能保持同名、同参数、同使用习惯。
 -   用户通过增加 Gradle 依赖、初始化 SDK、修改 `import` 即可接入。
 -   提供 C/C++ API，让 JNI/NDK 模块不必回调 Java 打日志。
@@ -174,9 +174,9 @@ import dev.pebblelog.Log;
 客户反馈问题后，开发者通过应用内导出能力生成日志包，获取问题发生前后的日志，而不是要求客户连接
 ADB 或复现问题。
 
-### 场景 C：Java 与 Native 日志统一
+### 场景 C：Android 业务层与 Native 日志统一
 
-Java 业务层、JNI 层、C/C++ 库使用统一时间戳、进程信息、线程信息和 Tag
+Java 或 Kotlin 业务层、JNI 层、C/C++ 库使用统一时间戳、进程信息、线程信息和 Tag
 体系写入同一存储引擎。
 
 ### 场景 D：应用崩溃诊断
@@ -195,7 +195,7 @@ SDK 的合规性和可用性。
 
 ## 3.1 核心设计原则
 
-1.  **Java 是门面，Native 是引擎。**
+1.  **Android 管理层使用 Kotlin，Native 核心使用 C++17。** `Log`、`PebbleLog`、`Config`、导出器和 Crash/ANR 采集器的 Android 逻辑都用 Kotlin 实现。[ADR-0001](../adr/0001-kotlin-android-layer.md)
 2.  **JNI 只做桥接，不承载业务逻辑。**
 3.  **普通日志路径异步化。**
 4.  **单进程独立存储，多进程不共享写文件。**
@@ -231,13 +231,13 @@ PebbleLog 提供 `dev.pebblelog.Log`，而不是尝试在第三方库中定义
 -   **P2：** 高级或特定设备能力，暂不阻塞首发。
 -   **Future：** 暂不承诺实现，仅记录方向。
 
-## 4.1 Java 日志 API（P0）
+## 4.1 Java/Kotlin 公共日志 API（P0）
 
 ### 需求
 
-提供 `dev.pebblelog.Log`，静态方法尽量贴近 Android `android.util.Log`。
+两种语言共用 `dev.pebblelog.Log`。Kotlin 使用命名的 `object Log`，在日志方法上使用 `@JvmStatic`，使 Java 可直接调用 `dev.pebblelog.Log.d(tag, msg)`。`i`、`w`、`e` 等方法沿用相同调用形式。
 
-必须支持：
+下列签名以 Java 调用方视角列出。显式提供各重载，特别是带 `Throwable` 的方法。Kotlin 默认参数本身不会生成 Java 重载，只有尾部默认参数生成的签名与这里的契约完全匹配时才考虑 `@JvmOverloads`。
 
 ``` java
 Log.v(String tag, String msg);
@@ -265,7 +265,7 @@ Log.isLoggable(String tag, int priority);
 Log.getStackTraceString(Throwable tr);
 ```
 
-提供与 Android Log 一致的优先级常量：
+优先级沿用 Android Log 的取值，在 `Log` 中用公开的 `const val` 暴露为 JVM 静态常量，Java 可直接读取 `Log.DEBUG`。
 
 ``` java
 VERBOSE = 2;
@@ -286,7 +286,7 @@ ASSERT  = 7;
 -   `Throwable` 的堆栈信息必须被记录。
 -   空 Tag、空 Message、超长
     Message、中文、Emoji、换行符必须有明确处理策略。
--   对外方法返回 `int`，但文档必须明确 PebbleLog 返回值表示"被 SDK
+-   日志写入方法返回 `int`，文档必须明确 PebbleLog 返回值表示"被 SDK
     接收/写入的状态或字节数"，不保证与 Android 原生 `Log`
     的底层返回值逐字节一致。
 -   `isLoggable()` 必须根据全局级别和 Tag 规则返回。
@@ -294,7 +294,7 @@ ASSERT  = 7;
 
 ### 懒加载日志（P1）
 
-提供自定义接口，避免为被过滤的日志构造字符串：
+提供 Java 可用的单抽象方法接口，避免为被过滤的日志构造字符串。以下是 Java 视角的接口和用法。
 
 ``` java
 public interface LogMessageSupplier {
@@ -309,7 +309,7 @@ Log.d("Player", () -> buildExpensiveMessage());
 
 ## 4.2 SDK 初始化与配置（P0）
 
-推荐 API 形态：
+初始化和配置由 Kotlin 实现。保留 Java 可直接使用的静态 `init` 和 `PebbleLog.Config.Builder`，调用示例如下。
 
 ``` java
 PebbleLog.init(
@@ -393,7 +393,7 @@ int pb_log_write(
 
 ### 要求
 
--   Java API 和 Native API 最终进入同一个日志引擎。
+-   Java/Kotlin 公共 API 经 JNI、Native API 经 C ABI 进入同一个日志引擎。
 -   C ABI 必须包含版本信息或版本查询接口。
 -   公共头文件不得暴露内部队列、文件映射结构或私有 C++ 类。
 -   宏应支持文件名、行号等可选元信息，但不得让格式化过程在调用线程执行过多工作。
@@ -405,7 +405,7 @@ int pb_log_write(
 
 ### P0：PebbleLog 自身输出到 Logcat
 
--   Java/C++ 调用 PebbleLog 时，可同时输出到系统 Logcat。
+-   JVM 或 Native 调用方写入 PebbleLog 时，可同时输出到系统 Logcat。
 -   Debug/Release 可以采用不同默认级别。
 -   Logcat 输出失败不应影响 mmap 持久化。
 -   需要处理超长日志的 Logcat 截断问题。
@@ -476,7 +476,7 @@ __android_log_logd_logger(log_message);
 ### 建议写入流程
 
 ``` text
-Java Log / C API / liblog Hook
+JVM Log / C API / liblog Hook
             |
             v
       参数与级别检查
@@ -667,7 +667,7 @@ Frame 至少包含：
 
 建议采用"Android Keystore 主密钥 + 随机数据密钥"的设计：
 
-1.  由 Java 层使用 Android Keystore 管理主密钥。
+1.  由 Kotlin 管理层使用 Android Keystore 管理主密钥。
 2.  为日志文件/密钥周期生成随机数据密钥（DEK）。
 3.  使用 Keystore 中的主密钥保护 DEK。
 4.  Native
@@ -762,7 +762,7 @@ tools/
 
 ### 目标
 
-记录未捕获 Java 异常，并保留崩溃前日志上下文。
+Kotlin 采集器通过 JVM 未捕获异常机制记录 Java 或 Kotlin 代码抛出的异常，并保留崩溃前日志上下文。
 
 ### 实现约束
 
@@ -852,18 +852,16 @@ Android API 30+ 使用 `ActivityManager.getHistoricalProcessExitReasons()`
 +----------------------------------------------------------+
           |                    |                    |
           v                    v                    v
-+----------------+   +------------------+   +------------------+
-| Java Log Facade|   | C/C++ Public API |   | Optional liblog  |
-| dev.pebblelog  |   | pebblelog/log.h  |   | Hook API 30+     |
-+----------------+   +------------------+   +------------------+
+  Java/Kotlin Log API    C/C++ Public API      Optional liblog
+  (Kotlin facade)        (pebblelog/log.h)     Hook (API 30+)
+          |                    |                    |
+          v                    |                    |
+  Kotlin JNI declaration       |                    |
+          |                    |                    |
+          v                    |                    |
+  C++17 JNI method             |                    |
           |                    |                    |
           +--------------------+--------------------+
-                               |
-                               v
-                     +--------------------+
-                     |     JNI Bridge    |
-                     |  NativeBridge     |
-                     +--------------------+
                                |
                                v
                      +--------------------+
@@ -910,12 +908,12 @@ Android API 30+ 使用 `ActivityManager.getHistoricalProcessExitReasons()`
 
   模块                   主要职责                           不应承担的职责
   ---------------------- ---------------------------------- ------------------------
-  `Log`                  Java 日志 API、参数检查            mmap、压缩、加密
+  `Log`                  Kotlin 实现的公共 JVM API、参数检查  mmap、压缩、加密
   `PebbleLog`            初始化、配置、状态、导出入口       直接实现文件写入
-  `NativeBridge`         JNI 参数转换和调用                 复杂业务、文件格式逻辑
+  `NativeBridge`         Kotlin 声明、C++17 注册与参数转换  复杂业务、文件格式逻辑
   `LoggerCore`           级别过滤、元数据、统一入口         直接同步刷盘
   `Queue`                有界并发队列                       文件轮转
-  `Writer`               批量编码、压缩、加密、写入调度     调用 Java UI
+  `Writer`               批量编码、压缩、加密、写入调度     访问 Android UI
   `MmapStorage`          mmap、Frame 写入、恢复、轮转       业务 Tag 过滤
   `CrashCollector`       Java Crash / 退出信息              远程上传
   `AnrWatchdog`          主线程心跳和堆栈采集               宣称系统确认 ANR
@@ -925,7 +923,7 @@ Android API 30+ 使用 `ActivityManager.getHistoricalProcessExitReasons()`
 
 ## 5.3 推荐仓库结构
 
-Agent 可以根据实际仓库调整，但必须保持职责清晰。
+以下为目标目录示意。`.kt` 是管理层实现文件。Gradle 构建脚本可选 Groovy DSL（`.gradle`）或 Kotlin DSL（`.gradle.kts`），与 SDK 实现语言独立。
 
 ``` text
 PebbleLog/
@@ -944,16 +942,16 @@ PebbleLog/
 ├── pebblelog-android/
 │   ├── build.gradle
 │   └── src/main/
-│       ├── java/dev/pebblelog/
-│       │   ├── Log.java
-│       │   ├── PebbleLog.java
-│       │   ├── LogConfig.java
-│       │   ├── LogStatus.java
-│       │   ├── LogExporter.java
+│       ├── kotlin/dev/pebblelog/
+│       │   ├── Log.kt
+│       │   ├── PebbleLog.kt
+│       │   ├── LogConfig.kt
+│       │   ├── LogStatus.kt
+│       │   ├── LogExporter.kt
 │       │   └── internal/
-│       │       ├── NativeBridge.java
-│       │       ├── CrashCollector.java
-│       │       └── ApplicationExitCollector.java
+│       │       ├── NativeBridge.kt
+│       │       ├── CrashCollector.kt
+│       │       └── ApplicationExitCollector.kt
 │       ├── cpp/
 │       │   ├── CMakeLists.txt
 │       │   ├── jni/
@@ -979,32 +977,22 @@ PebbleLog/
 
 ## 6.1 JNI 边界
 
-Java 层不应直接知道 Native 内部类和文件格式。
+Kotlin 管理层在命名桥接类 `dev.pebblelog.internal.NativeBridge` 中声明 `external` 方法，由 C++17 实现。管理层其余模块无需了解 Native 内部类和文件格式。下列入口沿用静态 JVM 方法形态。
 
-建议 NativeBridge 暴露少量稳定入口：
+| 方法 | JVM 描述符 |
+|---|---|
+| `nativeInit` | `([B)I` |
+| `nativeWrite` | `(ILjava/lang/String;Ljava/lang/String;I)I` |
+| `nativeFlush` | `(Z)I` |
+| `nativeSetLevel` | `(I)I` |
+| `nativeGetStatus`、`nativeClose` | `()I` |
 
-``` java
-final class NativeBridge {
-    static native int nativeInit(byte[] config);
-    static native int nativeWrite(
-        int priority,
-        String tag,
-        String message,
-        int source
-    );
-    static native int nativeFlush(boolean sync);
-    static native int nativeSetLevel(int level);
-    static native int nativeGetStatus();
-    static native int nativeClose();
-}
-```
-
-最终签名可由 Agent 优化，但应保持 JNI 面积小、职责单一。
+注册契约包含 JVM 声明类、方法名、描述符及静态性。首次实现时用 `javap -p -s` 核对编译产物，避免依赖文件类名、伴生对象位置或 Kotlin `internal` 成员的名称修饰。此后变更须同步评审 Kotlin 声明和 C++ 注册表。
 
 ## 6.2 JNI 实现要求
 
--   建议在 `JNI_OnLoad` 中通过 `RegisterNatives` 注册方法。
--   不要依赖大量容易因混淆而失效的导出 JNI 符号名。
+-   在 `JNI_OnLoad` 中按 JVM 类名查找桥接类，用 `RegisterNatives` 显式注册并检查返回值。表中静态方法的 C++ 实现以 `jclass` 接收声明类。注册失败须走可查询的初始化失败路径。
+-   AAR 通过 `consumerProguardFiles` 提供定向 R8 保留规则，保护桥接类及其二进制名、已注册方法及其签名引用的类型，防止裁剪或混淆破坏按名查找。启用 R8 的宿主 Release 必须验证注册、初始化和日志写入回读。
 -   对 Java String 的编码处理必须正确。
 -   `GetStringUTFChars()` 使用的是 Modified
     UTF-8，不应未经验证就当作标准 UTF-8。
@@ -1018,7 +1006,7 @@ final class NativeBridge {
 
 ## 6.3 Native 内部接口
 
-建议内部使用 C++17，公共 ABI 使用 C。
+Native 日志引擎采用 C++17，公共 ABI 使用 C。
 
 内部类可按职责划分：
 
@@ -1064,7 +1052,7 @@ LoggerCore
 
 ## 7.3 线程安全
 
--   所有公共 Java API 线程安全。
+-   面向 Java 和 Kotlin 的所有公共 JVM API 均须线程安全。
 -   C API 线程安全。
 -   Writer Thread 单独拥有 mmap 写入位置。
 -   初始化与关闭必须有明确状态机。
@@ -1166,7 +1154,7 @@ LogStats stats = PebbleLog.getStats();
 
 -   `minSdkVersion = 21`，但具体 Native 依赖必须验证 API 21 可用性。
 -   `compileSdk` 使用实施时最新稳定版本。
--   Java 侧以 Java 8 语言特性为基线。
+-   Java 调用方以 Java 8 语言特性为基线。配置 Kotlin/JVM 与 Java 编译任务时须对齐字节码目标，验证 Java 调用方可直接消费 AAR。
 -   Native 使用 C++17。
 -   CMake 构建。
 -   目标 ABI：`arm64-v8a`、`armeabi-v7a`、`x86_64`。
@@ -1199,9 +1187,10 @@ LogStats stats = PebbleLog.getStats();
 
 ## 11.1 单元测试
 
-### Java
+### Kotlin 管理层及 Java/Kotlin 调用方
 
 -   Log API 参数处理。
+-   Java 与 Kotlin 调用同一组静态入口、常量和重载。
 -   级别过滤。
 -   Tag 过滤。
 -   Throwable 堆栈格式化。
@@ -1293,7 +1282,7 @@ P0 完成时必须满足：
 
 -   Android 项目可通过 Gradle 构建。
 -   AAR 能正常集成到 Sample App。
--   Java `Log.d/i/w/e` 能写入 mmap 文件。
+-   Java 和 Kotlin 调用方均可通过 `Log.d/i/w/e` 写入 mmap 文件，启用 R8 的宿主 Release 能完成同一链路。
 -   C/C++ API 能写入同一个存储体系。
 -   日志调用线程不执行同步文件写入。
 -   Logcat 可按配置开启/关闭。
@@ -1317,7 +1306,7 @@ P0 完成时必须满足：
 包含：
 
 -   Android Library 工程。
--   Java Log 门面。
+-   Kotlin 实现的 Log 门面和 Java/Kotlin 共用的 JVM API。
 -   PebbleLog 初始化和配置。
 -   JNI Bridge。
 -   Native C ABI。
@@ -1396,7 +1385,7 @@ P0 完成时必须满足：
 -   自动日志打包。
 -   网络请求事件关联。
 -   用户行为事件关联。
--   Flutter/Kotlin 扩展 API。
+-   Flutter 接入和可选的 Kotlin 便捷扩展。两种 JVM 语言共用的基础 API 属于 P0。
 -   桌面端可视化分析工具。
 
 ------------------------------------------------------------------------
@@ -1426,6 +1415,8 @@ groupId。
 -   发布前检查 AAR 内容、ABI、符号和依赖树。
 -   不要求普通 Java 用户手动复制 `.so`。
 -   如果发布 Prefab 包，提供可工作的 CMake 示例。
+
+管理层按功能选用依赖。采用 Kotlin 本身不构成引入协程、反射库或其他第三方库的理由。包体积以同一宿主接入 SDK 前后的 Release APK 实测为准，记录 Kotlin 标准库基线、R8 配置及各 ABI 的 Native 库大小。[测试策略](../testing/strategy.md)
 
 ## 13.3 版本管理
 
@@ -1518,7 +1509,7 @@ Agent 必须：
 -   显式 opt-in。
 -   说明互相覆盖风险。
 -   不承诺能自动发现并恢复之前的自定义 Logger。
--   不影响基础 Java/C++ API 的正常工作。
+-   公共 JVM API 和 Native C ABI 在 Hook 关闭或发生冲突时仍须正常工作。
 
 ## 14.3 特别注意：整机日志访问
 
@@ -1595,10 +1586,10 @@ Android
 -   确认目标 ABI。
 -   能构建并安装 Sample。
 
-**Task 2：Java API 与 JNI 连通**
+**Task 2：Kotlin 公共门面与 JNI 连通**
 
 -   实现 `PebbleLog.init()`。
--   实现 `dev.pebblelog.Log.d()`。
+-   实现 `dev.pebblelog.Log.d()`，分别从 Java 和 Kotlin 编译调用。
 -   JNI 能接收 Tag 和 Message。
 -   Native 暂时只将记录写入内存队列或测试输出。
 -   完成中文、Emoji 和线程测试。
@@ -1633,7 +1624,7 @@ Android
 -   实现公共头文件。
 -   实现 C ABI。
 -   Sample 增加 JNI/NDK 调用示例。
--   验证 Java 和 C++ 日志进入相同存储体系。
+-   验证 Java、Kotlin 和 C/C++ 日志进入相同存储体系。
 
 **Task 7：性能基准**
 
@@ -1705,7 +1696,7 @@ P0 完成后，再开始压缩、加密、Crash、ANR 和 Hook。
 PebbleLog 不以"代码写完"作为完成标准，而以以下结果作为产品完成标准：
 
 -   一个普通 Android 开发者能够在几分钟内完成接入。
--   Java 层使用熟悉的 Log API。
+-   Java 使用熟悉的静态 Log API，Kotlin 可以直接调用同一组方法。
 -   C/C++ 层能直接写入统一日志引擎。
 -   高频日志写入不会明显阻塞业务线程。
 -   日志保存在应用私有目录，支持轮转和空间控制。

@@ -1,8 +1,8 @@
 ---
 name: verify-android
 description: >
-  Build, test and validate PebbleLog Android, Java, JNI and Native C++
-  changes. Use after implementation, when diagnosing build/test failures,
+  Verify PebbleLog's Kotlin Android layer, Java/Kotlin API compatibility,
+  JNI and C++17 engine. Use after implementation, when diagnosing build/test failures,
   or when the owner explicitly requests project verification.
 ---
 
@@ -15,7 +15,7 @@ Produce truthful, reproducible evidence that the changed behavior builds and wor
 ## 1. Inspect the Environment
 
 - Inspect repository structure and actual Gradle wrapper/build files.
-- Check Java/JDK, Gradle Wrapper, Android SDK, NDK, CMake and ADB availability as relevant.
+- Check the configured Kotlin compiler, JDK, Gradle Wrapper, Android SDK, NDK, CMake and ADB as relevant. Check that Kotlin and Java compilation target the same JVM version.
 - Check connected devices with `adb devices -l` when device tests are required.
 - Record device serial, Android API level and ABI for device runs.
 - Do not assume the repository has an Android project until it exists.
@@ -36,9 +36,9 @@ Prefer repository scripts such as `scripts/verify.ps1` when they exist. If they 
 
 As applicable:
 
-1. Java/Kotlin compilation.
+1. Compile the Kotlin implementation and Java and Kotlin callers of the published API. For Log changes, exercise static calls, constants and overloads from both languages.
 2. Android library/AAR build.
-3. Java unit tests.
+3. JVM unit tests for the Android management layer.
 4. Native C++ unit tests.
 5. Android Lint/static checks.
 6. Sample app build and installation.
@@ -47,6 +47,8 @@ As applicable:
 9. Multi-thread and multi-process tests.
 10. Compression/encryption tests when those features exist.
 11. Regression tests relevant to changed modules.
+12. For JNI changes, inspect the AAR bytecode (`javap -p -s`) against `RegisterNatives`. Install a host Release built with R8 and the AAR's consumer rules, initialize the SDK, and write and read back a log.
+13. For size checks, compare Release APKs of the same host with and without the SDK. Match ABI, toolchain and R8 settings, and record the Kotlin standard-library baseline, total APK delta, DEX and native library sizes.
 
 Do not run tests for features that have not been implemented and report them as passed.
 
@@ -104,7 +106,7 @@ Do not commit generated test artifacts unless the owner explicitly asks.
 Verification level:
 Environment:
 Build:
-Java tests:
+JVM tests / Java and Kotlin callers:
 Native tests:
 Device/instrumentation tests:
 Regression tests:

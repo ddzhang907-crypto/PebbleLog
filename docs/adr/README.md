@@ -2,9 +2,11 @@
 
 ADRs record consequential technical decisions, their context and trade-offs.
 
+已采纳的决策见 [ADR-0001 Android 管理层采用 Kotlin](0001-kotlin-android-layer.md)。
+
 Create an ADR when a decision materially affects one or more of:
 
-- Public Java API or C ABI/JNI contract.
+- Public JVM API for Java and Kotlin, or C ABI/JNI contract.
 - Module boundaries or dependency direction.
 - Threading/concurrency model.
 - mmap file format, commit protocol or recovery.

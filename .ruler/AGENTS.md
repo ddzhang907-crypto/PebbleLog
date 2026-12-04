@@ -4,7 +4,8 @@
 
 PebbleLog is a lightweight Android local logging and diagnostic SDK.
 
-- Primary implementation languages: Java and C++.
+- Implement the Android management layer and JNI declarations in Kotlin. Implement the native methods and logging engine in C++17.
+- Expose one JVM API to Java and Kotlin. Preserve Java static calls such as `dev.pebblelog.Log.d(tag, message)`. See `docs/adr/0001-kotlin-android-layer.md` for the interop and R8 requirements.
 - Core storage direction: native file-backed `mmap`.
 - Primary coding agent: OpenAI Codex.
 - Shared rules source: `.ruler/`.
@@ -51,7 +52,7 @@ If the repository has pre-existing staged changes, or an existing change overlap
 
 - **L0 — Low:** localized bug fix, tests, comments, formatting or small internal changes that preserve public behavior and architecture.
 - **L1 — Medium:** a new internal module, feature implementation, bounded refactor or non-breaking internal design change.
-- **L2 — High:** public Java API, C ABI/JNI contract, on-disk file format, thread/concurrency model, mmap recovery protocol, cryptography/key management, permission model, dependencies with significant native/security impact, module boundaries or core architecture.
+- **L2 — High:** public JVM API for Java and Kotlin, C ABI/JNI contract, on-disk file format, thread/concurrency model, mmap recovery protocol, cryptography/key management, permission model, dependencies with significant native/security impact, module boundaries or core architecture.
 
 L0 may be implemented directly after scope is clear.
 

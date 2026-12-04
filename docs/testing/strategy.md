@@ -25,7 +25,7 @@
 ### fast
 
 - Compile affected modules.
-- Run focused Java unit tests.
+- 运行受影响的 Kotlin 管理层 JVM 单元测试。公共 API 变更须从 Java 和 Kotlin 分别编译调用。
 - Run focused Native unit tests where configured.
 - Run static checks relevant to the change.
 
@@ -79,7 +79,7 @@ Environment:
 Device:
 Commands:
 Build result:
-Java tests:
+JVM tests / Java and Kotlin callers:
 Native tests:
 Instrumentation tests:
 Overall status:
@@ -93,7 +93,7 @@ Known limitations:
 
 As each capability is implemented, add tests for:
 
-- Java Log API compatibility and filtering.
+- 从 Java 和 Kotlin 调用同一个 `dev.pebblelog.Log`，覆盖日志级别、过滤、静态常量、含 `Throwable` 的重载，以及 Java 侧的 `PebbleLog.Config.Builder`。
 - JNI string encoding, Unicode and resource handling.
 - Native queue concurrency and saturation.
 - mmap file creation, extension and mapping boundaries.
@@ -108,3 +108,10 @@ As each capability is implemented, add tests for:
 - ApplicationExitInfo availability by API level.
 - liblog Hook forwarding and recursion prevention.
 - AAR ABI packaging and real host-app integration.
+
+### Release 宿主验收
+
+工程建立后，用实际 AAR 验证以下两项，并保留构建配置和结果。[语言决策与验收依据](../adr/0001-kotlin-android-layer.md)
+
+- **JNI 与 R8。** 对 AAR 中的 `classes.jar` 执行 `javap -p -s`，按声明类、方法名、JVM 描述符及静态性核对 C++ 注册表和接收参数。宿主仅使用 AAR 随包提供的 JNI 保留规则，启用 R8 压缩和混淆。在设备上启动 Release，验证注册、初始化、写入并读回已知日志。保留 mapping 和运行结果。
+- **包体积。** 对同一宿主分别构建未接入和已接入 SDK 的 Release APK。固定工具链、minSdk、ABI、功能开关和 R8 设置，记录宿主是否已使用 Kotlin 标准库。报告两份 APK 的字节数和差值，分别列出 DEX 与各 ABI 的 `.so` 大小。AAR 大小单列。

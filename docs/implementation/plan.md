@@ -56,7 +56,7 @@ Do not implement scripts until the actual project structure and build tasks exis
 Tasks:
 
 - [ ] Create Android Library and Sample project in a separate approved task.
-- [ ] Establish Gradle Wrapper, AGP, JDK, SDK, NDK and CMake versions.
+- [ ] 确定 Gradle Wrapper、AGP、Kotlin 编译器、JDK、SDK、NDK 和 CMake 版本，对齐 Kotlin 与 Java 的 JVM 编译目标。Gradle 脚本可选 Groovy DSL 或 Kotlin DSL。
 - [ ] Identify available ABI targets.
 - [ ] Create `scripts/doctor.ps1`.
 - [ ] Create `scripts/verify.ps1` with fast/device/full levels.
@@ -94,3 +94,5 @@ After H0/H1, use the product roadmap in:
 `docs/product/PRD_Architecture_Baseline_v1.0.md`
 
 Start with the v0.1 vertical slice. Do not implement v0.2+ features until the current phase is accepted.
+
+v0.1 首条日志链路采用 Kotlin 管理层和 JNI 声明、C++17 Native 引擎。验收时分别编译 Java 与 Kotlin 调用方，在启用 R8 的 Release 宿主中验证 JNI 注册和写入回读，并测量接入前后的 APK 体积。[语言决策](../adr/0001-kotlin-android-layer.md) · [测试策略](../testing/strategy.md)

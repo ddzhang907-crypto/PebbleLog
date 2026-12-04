@@ -40,6 +40,8 @@ Harness 的目标不是让 AI 无限制地自动写代码，而是建立一套�
 | 多 Agent | 当前不引入 |
 | CI | 本地流程稳定后再建设 |
 
+Android 管理层采用 Kotlin，JNI 的 Native 方法与日志引擎采用 C++17。涉及公共 API 的任务须验证 Java 和 Kotlin 调用方。涉及 JNI 的任务还须验证经 R8 优化的宿主 Release 构建。[Android 管理层语言决策](../adr/0001-kotlin-android-layer.md)
+
 ## 3. 组件职责
 
 ```mermaid
@@ -111,7 +113,7 @@ Skills 是流程指南，不是不可变的硬编码脚本。确定性要求应�
 
 - 环境检查。
 - Gradle 构建。
-- Java 单元测试。
+- Kotlin 管理层的 JVM 单元测试，以及 Java、Kotlin 调用示例的编译检查。
 - Native 测试。
 - ADB 安装与设备测试。
 - 测试报告收集。
