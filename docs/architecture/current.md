@@ -7,6 +7,7 @@ Java 和 Kotlin 共用 `PebbleLog.init` 和 `Log.d`。正式构建通过 JNI、�
 | 模块 | 职责 | 入口 |
 |---|---|---|
 | `pebblelog-android` | AGP 编译 Kotlin，调用 CMake/NDK 生成各个 ABI 的 `libpebblelog.so`，把 JVM 类、Native 库及 JNI consumer rules 一起交付到 AAR | [Library 配置](../../pebblelog-android/build.gradle) · [CMake 目标](../../pebblelog-android/src/main/cpp/CMakeLists.txt) |
+| `pebblelog-support` / `support-cli` | 客户端流式公钥加密，只在桌面认证并解密 PBSE 支持包 | [密钥与封装](../adr/0010-recipient-support-export.md) |
 | `pebblelog-system` | 独立可选 AAR，检查当前安装包的系统日志权限与平台版本 | [权限边界](../adr/0009-scoped-system-logs.md) |
 | `pebblelog-sample` | Kotlin Activity 和 Java 调用方分别验证产品入口与工程 Smoke，以 `PebbleLogIngress` 和 `PebbleLogSmoke` 输出合成测试结果。Release 启用 R8，使用本机调试签名供设备验收 | [Sample 配置](../../pebblelog-sample/build.gradle) · [Activity](../../pebblelog-sample/src/main/kotlin/dev/pebblelog/sample/MainActivity.kt) |
 
@@ -38,6 +39,8 @@ flowchart LR
     Parser --> Export["私有缓存 · 文本或 JSONL"]
     Parser --> Bundle["支持 ZIP · 日志、可选诊断、范围与遗漏"]
     Journal --> Bundle
+    Bundle -->|"可选 · 受信公钥"| Sealed["Tink HPKE 与 Streaming AEAD · PBSE"]
+    Sealed --> Offline["桌面私钥认证后生成 ZIP"]
     Bundle --> Destination["宿主指定的输出流"]
     Parser --> Desktop["桌面 CLI · 文本、JSONL 或校验"]
     Encode -->|"contract 构建"| Capture["有界测试队列"]

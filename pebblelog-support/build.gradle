@@ -1,0 +1,13 @@
+plugins { id 'com.android.library' }
+
+apply from: rootProject.file('gradle/android-common.gradle')
+apply from: rootProject.file('gradle/local-maven.gradle')
+android {
+    namespace = 'dev.pebblelog.support'
+    defaultConfig.consumerProguardFiles 'consumer-rules.pro'
+    sourceSets.main.java.srcDir rootProject.file('tools/support-cli/shared')
+}
+dependencies {
+    api project(':pebblelog-android')
+    implementation "com.google.crypto.tink:tink-android:${pebblelogTinkVersion}"
+}

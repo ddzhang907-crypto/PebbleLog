@@ -37,6 +37,12 @@ PebbleLog.exportLogs(applicationContext, request) { result ->
 
 普通卸载、清除应用数据、不同用户或迁移设备都可能让旧段无法再解密。备份密文不等于备份密钥。段头仍含进程名、PID、创建时间、文件标识与首序号。[格式与密钥决策](../adr/0006-frame-codecs-and-keys.md)
 
+## 交给离线支持方
+
+先执行 `.\\gradlew.bat :support-cli:installDist :pebblelog-android:publishReleasePublicationToVerificationRepository :pebblelog-support:publishReleasePublicationToVerificationRepository`。在受控桌面用 `tools/support-cli/build/install/support-cli/bin/support-cli.bat keygen recipient.public recipient.private` 生成一对新文件，仅将 `recipient.public` 随受信宿主发布。
+
+需要加密交付的宿主引入 `local.pebblelog.verification:pebblelog-support:0.5.0-local`，工作线程把选定的目标输出流交给 `EncryptedSupport.write(context, request, publicBytes, destination)`。成功关闭目标流后交付 `.pbse`。支持方在 JDK 17 或更高版本上运行 `support-cli decrypt recipient.private case.pbse case.zip`，打开其中的 `coverage.json` 核对范围和遗漏。Windows 使用 `support-cli.bat`。私钥和最终明文留在受控位置。[封装格式与轮换](../adr/0010-recipient-support-export.md)
+
 ## 实测与安全复核
 
 API 23、26、30、34、35 的独立 R8 测试包均完成跨进程重启、混合旧档回读、密钥丢失、替换及保留密文。改变 GCM 标签后重算外层 CRC，SDK 只导出前一完整帧。将密文换到身份不同但 CRC 有效的段头、重放旧帧、阻断测试包密钥文件的创建，分别触发认证、序号、初始化失败。检查 Logcat 对照标记和不可用状态，未发现加密输入通过 SDK 镜像输出。内部复核覆盖密码提供方、认证边界、Nonce 分配、JNI 长度、异常和密钥生命周期。量产设备的硬件 Keystore、独立安全评估及上线批准留待负责人复核。

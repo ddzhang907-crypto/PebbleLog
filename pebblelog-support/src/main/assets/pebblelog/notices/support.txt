@@ -1,0 +1,5 @@
+The optional support package uses Google Tink Android 1.24.0 (Apache License 2.0).
+Tink includes the Protocol Buffers runtime (BSD 3-Clause). See Protobuf-BSD.txt.
+AndroidX annotations, Gson, JSR-305 (Maven artifact) and Error Prone annotations are
+published under the Apache License 2.0. See Tink-Apache-2.0.txt.
+These notices describe third-party components.

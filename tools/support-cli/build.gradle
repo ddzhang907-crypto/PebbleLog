@@ -1,0 +1,12 @@
+plugins { id 'application' }
+
+sourceSets.main.java.srcDir 'shared'
+application { mainClass = 'dev.pebblelog.support.SupportCli' }
+java {
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+}
+distributions.main.contents {
+    into('notices') { from rootProject.file('pebblelog-support/src/main/assets/pebblelog/notices') }
+}
+dependencies { implementation "com.google.crypto.tink:tink:${pebblelogTinkVersion}" }

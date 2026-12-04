@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import tempfile
 import uuid
+import support_checks
 from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -48,7 +49,7 @@ def main():
     parser.add_argument("--gradle", type=Path, required=True)
     parser.add_argument("--jdk", type=Path, required=True)
     parser.add_argument("--agp", choices=("8.6.1", "9.4.1"), required=True)
-    parser.add_argument("--kind", choices=("java", "mixed"), required=True)
+    parser.add_argument("--kind", choices=("java", "mixed", "support"), required=True)
     parser.add_argument("--serial", required=True)
     parser.add_argument("--offline", action="store_true")
     args = parser.parse_args()
@@ -69,10 +70,13 @@ def main():
     package = "dev.pebblelog.external.p" + uuid.uuid4().hex[:10]
     with tempfile.TemporaryDirectory(prefix="pebblelog-consumer-") as temp:
         host = Path(temp)/"host"
-        shutil.copytree(FIXTURE, host, ignore=shutil.ignore_patterns("verify.py", "build", ".gradle", ".cxx"))
+        shutil.copytree(FIXTURE, host, ignore=shutil.ignore_patterns("*.py", "__pycache__", "build", ".gradle", ".cxx"))
         (host/"gradle.properties").write_text("android.useAndroidX=true\norg.gradle.jvmargs=-Xmx1536m -Dfile.encoding=UTF-8\n")
         cmd = [args.gradle.resolve(), "-p", host, "--console=plain", "-PpebbleRepository="+str(repository),
                "-PhostAgp="+args.agp, "-PsdkVersion="+version, "-PhostId="+package]
+        if args.kind == "support":
+            cmd.append("-Psupport")
+            support_checks.keys(ROOT, host, Path(temp), env)
         if args.offline:
             cmd.append("--offline")
         if args.kind == "mixed":
@@ -89,15 +93,21 @@ def main():
             assert archive.read(notice) == product.read(notice) == (ROOT/"third_party/lz4/LICENSE").read_bytes()
         assert "Success" in device("install", apk)
         try:
-            result = device("shell", "am", "instrument", "-w", package+"/dev.pebblelog.external.Runner")
+            runner = "SupportRunner" if args.kind == "support" else "Runner"
+            result = device("shell", "am", "instrument", "-w", package+"/dev.pebblelog.external."+runner)
             (report/"device.txt").write_text(result, encoding="utf-8")
             assert "external=PASS "+version in result and "INSTRUMENTATION_CODE: -1" in result, result
+            if args.kind == "support":
+                for name in ("current.pbse", "next.pbse"):
+                    device("pull", "/sdcard/Android/data/"+package+"/files/"+name, Path(temp)/name)
         finally:
             removed = subprocess.run([str(adb), "-s", args.serial, "uninstall", package],
                                      capture_output=True, text=True, timeout=45)
             installed = device("shell", "pm", "list", "packages", package).splitlines()
             if "package:"+package in installed:
                 raise RuntimeError("Temporary consumer uninstall failed: "+removed.stdout)
+        if args.kind == "support":
+            support_checks.verify(ROOT, Path(temp), report, env)
         metrics = {"agp":args.agp, "compileSdk":35, "kind":args.kind, "runtimeApi":device("shell","getprop","ro.build.version.sdk"),
                    "aarBytes":aar.stat().st_size, "aarSha256":hashlib.sha256(aar.read_bytes()).hexdigest(),
                    "apkBytes":apk.stat().st_size}

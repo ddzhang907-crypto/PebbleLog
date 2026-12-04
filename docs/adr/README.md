@@ -11,6 +11,9 @@ ADRs record consequential technical decisions, their context and trade-offs.
 - [ADR-0005 无 STL 与 Prefab 的 Native 交付方案](0005-native-delivery.md)
 - [ADR-0006 可选压缩与认证加密](0006-frame-codecs-and-keys.md)
 - [ADR-0007 应用进程异常诊断](0007-process-diagnostics.md)
+- [ADR-0008 进程级 liblog Hook](0008-process-liblog.md)
+- [ADR-0009 实验性系统日志扩展](0009-scoped-system-logs.md)
+- [ADR-0010 开发方公钥支持包](0010-recipient-support-export.md)
 
 Create an ADR when a decision materially affects one or more of:
 

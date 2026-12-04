@@ -24,7 +24,8 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = 'PebbleLog'
-include ':pebblelog-android', ':pebblelog-sample', ':pebblelog-system'
+include ':pebblelog-android', ':pebblelog-sample', ':pebblelog-system', ':pebblelog-support', ':support-cli'
+project(':support-cli').projectDir = file('tools/support-cli')
 
 if (providers.gradleProperty('pebblelogDeliveryEvaluation').isPresent()) {
     include ':evaluation:pebblelog', ':evaluation:host'
