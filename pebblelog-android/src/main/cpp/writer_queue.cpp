@@ -180,13 +180,14 @@ FlushResult WriterQueue::close(uint64_t deadline) {
     if (activeWriter == this) return FlushResult::Busy;
     Lock lock(mutex_);
     if (!started_) return FlushResult::Failed;
+    const bool alreadyStopped = stopped_;
     stats_.closing = true;
     pthread_cond_broadcast(&changed_);
     const timespec until = absoluteTime(deadline);
     while (!stopped_ && now() < deadline) {
         if (pthread_cond_timedwait(&changed_, &mutex_, &until) != 0) break;
     }
-    if (!stopped_) return FlushResult::Timeout;
+    if (!stopped_ || (!alreadyStopped && stoppedAt_ > deadline)) return FlushResult::Timeout;
     return stats_.failed ? FlushResult::Failed : FlushResult::Completed;
 }
 
@@ -204,9 +205,26 @@ void* WriterQueue::run(void* queue) {
 
 void WriterQueue::consume() {
     pthread_mutex_lock(&mutex_);
+    const uint64_t interval = static_cast<uint64_t>(limits_.flushIntervalMillis) * 1000000;
+    uint64_t lastDequeued = 0, lastFlushed = 0, due = 0;
     for (;;) {
-        while (!count_ && !stats_.closing) pthread_cond_wait(&changed_, &mutex_);
-        if (!count_) break;
+        const bool periodic = interval && !stats_.failed && !stats_.closing && lastDequeued > lastFlushed;
+        if (periodic && now() >= due) {
+            pthread_mutex_unlock(&mutex_);
+            const bool ok = sink_.flush(sink_.context, lastDequeued, false);
+            pthread_mutex_lock(&mutex_);
+            if (ok) stats_.written = stats_.committed = lastFlushed = lastDequeued;
+            else stats_.failed = true;
+            continue;
+        }
+        if (!count_) {
+            if (stats_.closing) break;
+            if (periodic) {
+                const timespec until = absoluteTime(due);
+                pthread_cond_timedwait(&changed_, &mutex_, &until);
+            } else pthread_cond_wait(&changed_, &mutex_);
+            continue;
+        }
         const Entry item = ring_[head_];
         head_ = (head_ + 1) % capacity_;
         --count_;
@@ -220,6 +238,8 @@ void WriterQueue::consume() {
             free(item.storage);
             pthread_mutex_lock(&mutex_);
             if (ok) {
+                if (interval && lastDequeued == lastFlushed) due = now() + interval;
+                lastDequeued = item.record.sequence;
                 stats_.written = stored;
                 if (sink_.committed) stats_.committed = stored;
             }
@@ -232,7 +252,7 @@ void WriterQueue::consume() {
             const bool ok = healthy && sink_.flush(sink_.context, target, sync);
             pthread_mutex_lock(&mutex_);
             if (ok) {
-                stats_.written = stats_.committed = target;
+                stats_.written = stats_.committed = lastFlushed = target;
                 if (sync) stats_.synced = target;
             } else {
                 stats_.failed = true;
@@ -252,6 +272,7 @@ void WriterQueue::consume() {
     pthread_mutex_lock(&mutex_);
     if (ok) stats_.written = stats_.synced = stats_.committed = target;
     else stats_.failed = true;
+    stoppedAt_ = now();
     stopped_ = true;
     pthread_cond_broadcast(&changed_);
     pthread_mutex_unlock(&mutex_);

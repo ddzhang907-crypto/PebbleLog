@@ -73,6 +73,7 @@ bool SegmentStore::open(const char* root, const char* process, size_t maxBytes) 
     max_ = maxBytes;
     char processDir[NAME_MAX + 1];
     if (!processDirectory(process, processDir)) return false;
+    memcpy(process_, process, strlen(process) + 1);
     format::FileInfo file{};
     file.pid = getpid();
     file.firstSequence = file.firstFrame = 1;
@@ -92,15 +93,19 @@ bool SegmentStore::open(const char* root, const char* process, size_t maxBytes) 
     dir_ = directory(app, processDir);
     ::close(app);
     if (dir_ < 0) return false;
-    char id[33];
-    for (size_t i = 0; i < sizeof(file.id); ++i) snprintf(id + i * 2, 3, "%02x", file.id[i]);
     char stem[108];
-    snprintf(stem, sizeof(stem), "pb-%" PRId64 "-%d-%s", file.createdMillis, file.pid, id);
+    if (!segmentStem(file, stem, sizeof(stem))) return false;
     snprintf(active_, sizeof(active_), "%s.active", stem);
     snprintf(sealed_, sizeof(sealed_), "%s.pblog", stem);
+    if (flock(dir_, LOCK_EX) != 0) return false;
     fd_ = openat(dir_, active_, O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0600);
-    if (fd_ < 0 || flock(fd_, LOCK_EX | LOCK_NB) != 0) return false;
-    return append(header, n);
+    const bool opened = fd_ >= 0 && flock(fd_, LOCK_EX | LOCK_NB) == 0;
+    const bool unlocked = flock(dir_, LOCK_UN) == 0;
+    return opened && unlocked && append(header, n);
+}
+
+RecoveryReport SegmentStore::recover(CancelRecovery cancel, void* context) const {
+    return recoverDirectory(dir_, process_, cancel, context);
 }
 
 bool SegmentStore::unmap() {
@@ -173,8 +178,8 @@ bool SegmentStore::flush(void* context, uint64_t target, bool synchronous) {
 bool SegmentStore::finish(void* context, uint64_t target) {
     auto& store = *static_cast<SegmentStore*>(context);
     if (!flush(context, target, true) || !store.unmap() || ftruncate(store.fd_, store.used_) != 0 ||
-        fdatasync(store.fd_) != 0 || renameat(store.dir_, store.active_, store.dir_, store.sealed_) != 0) return false;
-    return fsync(store.dir_) == 0;
+        fdatasync(store.fd_) != 0) return false;
+    return publishSegment(store.dir_, store.fd_, store.active_, store.sealed_);
 }
 
 uint64_t SegmentStore::committed(void* context) {

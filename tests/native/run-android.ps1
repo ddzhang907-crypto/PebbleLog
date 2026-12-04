@@ -11,7 +11,7 @@ if (-not $EvidenceDir) {
     $EvidenceDir = Join-Path $root ('artifacts/test-runs/native-' + (Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
 }
 $null = New-Item -ItemType Directory -Force -Path $EvidenceDir
-$targets = @('writer_queue_test', 'format_test', 'segment_store_test')
+$targets = @('writer_queue_test', 'format_test', 'segment_store_test', 'recovery_test')
 
 function Invoke-Checked([string]$Program, [string[]]$Arguments) {
     $ErrorActionPreference = 'Continue'

@@ -70,10 +70,27 @@ jint write(JNIEnv* env, jclass, jint priority, jstring tag, jstring message, jin
 #endif
 }
 
+jlongArray statistics(JNIEnv* env, jclass) {
+    const auto s = engineStats();
+    jlong values[23] = {
+        static_cast<jlong>(s.queue.accepted), static_cast<jlong>(s.queue.written),
+        static_cast<jlong>(s.queue.committed), static_cast<jlong>(s.queue.synced),
+        static_cast<jlong>(s.queue.queuedRecords), static_cast<jlong>(s.queue.queuedBytes),
+        static_cast<jlong>(s.queue.activeControls), s.queue.failed, s.queue.closing,
+        s.recovery.recovered, s.recovery.partial, s.recovery.unknown, s.recovery.busy,
+        s.recovery.errors, s.recovery.finished
+    };
+    for (unsigned i = 0; i < 8; ++i) values[15 + i] = static_cast<jlong>(s.queue.fullByPriority[i]);
+    jlongArray array = env->NewLongArray(23);
+    if (array) env->SetLongArrayRegion(array, 0, 23, values);
+    return array;
+}
+
 const JNINativeMethod methods[] = {
     {"nativeInit", "([B)I", reinterpret_cast<void*>(initialize)},
     {"nativeOpen", "(Ljava/lang/String;I)Z", reinterpret_cast<void*>(openStorage)},
     {"nativeFlush", "(ZJ)I", reinterpret_cast<void*>(flushStorage)},
+    {"nativeStats", "()[J", reinterpret_cast<void*>(statistics)},
     {"nativeClose", "(J)I", reinterpret_cast<void*>(closeStorage)},
     {"nativeReadSegment", "(Ljava/lang/String;Ldev/pebblelog/internal/RecordVisitor;)Ljava/lang/String;", reinterpret_cast<void*>(readSegment)},
     {"nativeWrite", "(ILjava/lang/String;Ljava/lang/String;I)I", reinterpret_cast<void*>(write)},

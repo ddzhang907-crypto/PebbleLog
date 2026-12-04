@@ -34,9 +34,13 @@ class ProductionIngressTest {
         assertEquals(LogResult.NOT_READY, Log.d("tag", ""))
         val store = context.noBackupFilesDir.resolve("pebblelog")
         fun sealed() = store.walkTopDown().filter { it.extension == "pblog" }.toSet()
-        val existing = sealed()
         assertEquals(PebbleLog.InitResult.ENGINE_NOT_READY, JavaInteropProbe.initialize(context))
         waitReady()
+        val limit = SystemClock.elapsedRealtime() + 5000
+        while (PebbleLog.getStatistics()?.recoveryFinished != true && SystemClock.elapsedRealtime() < limit)
+            Thread.sleep(5)
+        assertTrue(PebbleLog.getStatistics()!!.recoveryFinished)
+        val existing = sealed()
         assertEquals(PebbleLog.InitResult.READY, PebbleLog.init(context, config))
         val start = System.currentTimeMillis()
         val large = "x".repeat(130 * 1024) + "🪨"
@@ -47,6 +51,10 @@ class ProductionIngressTest {
         assertEquals(LogResult.INVALID_ARGUMENT, Log.d("T".repeat(65536), "oversize tag"))
         assertEquals(PebbleLog.OperationResult.COMPLETED, PebbleLog.flush(true, 5000))
         assertEquals(PebbleLog.OperationResult.COMPLETED, PebbleLog.close())
+        val statistics = PebbleLog.getStatistics()!!
+        assertTrue(statistics.closing && !statistics.writerFailed)
+        assertEquals(listOf(3L, 3L, 3L, 3L), listOf(statistics.lastAccepted, statistics.lastWritten,
+            statistics.lastCommitted, statistics.lastSynced))
         assertEquals(LogResult.CLOSED, Log.d("after", "close"))
         val firstFile = (sealed() - existing).single()
         val rows = StorageReadProbe.read(firstFile)
@@ -66,7 +74,14 @@ class ProductionIngressTest {
         assertEquals(PebbleLog.InitResult.ENGINE_NOT_READY, PebbleLog.init(context, config))
         waitReady()
         assertEquals(LogResult.ACCEPTED, Log.d("reopened", "new session"))
-        assertEquals(PebbleLog.OperationResult.COMPLETED, PebbleLog.close())
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            assertEquals(PebbleLog.OperationResult.BUSY, PebbleLog.flush(true, 5000))
+            assertTrue(PebbleLog.close() in setOf(PebbleLog.OperationResult.TIMEOUT, PebbleLog.OperationResult.COMPLETED))
+        }
+        val closeLimit = SystemClock.elapsedRealtime() + 5000
+        while (PebbleLog.getInitializationResult() == PebbleLog.InitResult.CLOSING &&
+            SystemClock.elapsedRealtime() < closeLimit) Thread.sleep(5)
+        assertEquals(PebbleLog.InitResult.CLOSED, PebbleLog.getInitializationResult())
         val secondFile = (sealed() - existing - firstFile).single()
         assertEquals(1L, StorageReadProbe.read(secondFile).single().sequence)
         assertEquals(3, StorageReadProbe.read(firstFile).size)

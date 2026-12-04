@@ -14,6 +14,7 @@
     public static native int nativeInit(byte[]);
     public static native boolean nativeOpen(java.lang.String, int);
     public static native int nativeFlush(boolean, long);
+    public static native long[] nativeStats();
     public static native int nativeClose(long);
     public static native java.lang.String nativeReadSegment(java.lang.String, dev.pebblelog.internal.RecordVisitor);
     public static native int nativeWrite(int, java.lang.String, java.lang.String, int);

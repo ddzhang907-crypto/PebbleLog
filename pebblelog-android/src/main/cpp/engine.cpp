@@ -11,6 +11,8 @@ namespace {
 
 struct Session {
     unsigned references = 1;
+    bool stopRecovery = false;
+    RecoveryReport recovery;
     SegmentStore store;
     WriterQueue queue;
     static void* operator new(size_t, void* storage) noexcept { return storage; }
@@ -19,6 +21,7 @@ pthread_mutex_t registry = PTHREAD_MUTEX_INITIALIZER;
 pthread_mutex_t starting = PTHREAD_MUTEX_INITIALIZER;
 Session* current = nullptr;
 int missing = kNotReady;
+EngineStats last{};
 
 class Guard {
 public:
@@ -46,6 +49,37 @@ struct Lease {
     ~Lease() { release(session); }
 };
 
+void* runRecovery(void* context) {
+    auto* s = static_cast<Session*>(context);
+    const auto report = s->store.recover([](void* p) {
+        return __atomic_load_n(&static_cast<Session*>(p)->stopRecovery, __ATOMIC_ACQUIRE);
+    }, s);
+    {
+        Guard lock(registry);
+        s->recovery = report;
+    }
+    release(s);
+    return nullptr;
+}
+
+void launchRecovery(Session* s) {
+    pthread_attr_t attr;
+    bool running = false;
+    if (pthread_attr_init(&attr) == 0) {
+        pthread_t worker;
+        running = pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED) == 0 &&
+                  pthread_create(&worker, &attr, runRecovery, s) == 0;
+        pthread_attr_destroy(&attr);
+    }
+    if (!running) {
+        {
+            Guard lock(registry);
+            ++s->recovery.errors;
+        }
+        release(s);
+    }
+}
+
 bool processName(char (&name)[NAME_MAX + 1]) {
     const int fd = open("/proc/self/cmdline", O_RDONLY | O_CLOEXEC);
     if (fd < 0) return false;
@@ -54,6 +88,12 @@ bool processName(char (&name)[NAME_MAX + 1]) {
     return n > 1 && name[0] && memchr(name, 0, static_cast<size_t>(n));
 }
 }  // namespace
+
+EngineStats engineStats() {
+    Guard lock(registry);
+    if (!current) return last;
+    return {current->queue.stats(), current->recovery};
+}
 
 bool startEngine(const char* root, size_t maxFileBytes) {
     Guard launch(starting);
@@ -68,15 +108,18 @@ bool startEngine(const char* root, size_t maxFileBytes) {
     char process[NAME_MAX + 1]{};
     void* storage = malloc(sizeof(Session));
     auto* s = storage ? new(storage) Session() : nullptr;
-    const QueueLimits limits{8192, 4 * 1024 * 1024, 256, 256 * 1024, 8};
+    const QueueLimits limits{8192, 4 * 1024 * 1024, 256, 256 * 1024, 8, 1000};
     const bool ready = s && processName(process) && s->store.open(root, process, maxFileBytes) &&
                        s->queue.start(limits, s->store.sink());
     {
         Guard lock(registry);
-        if (ready) current = s;
-        else missing = kUnavailable;
+        if (ready) {
+            __atomic_add_fetch(&s->references, 1U, __ATOMIC_RELAXED);
+            current = s;
+        } else missing = kUnavailable;
     }
-    if (!ready) release(s);
+    if (ready) launchRecovery(s);
+    else release(s);
     return ready;
 }
 
@@ -101,6 +144,7 @@ FlushResult flushEngine(bool synchronous, uint64_t deadline) {
 FlushResult closeEngine(uint64_t deadline) {
     Lease active;
     if (!active.session) return FlushResult::Closed;
+    __atomic_store_n(&active.session->stopRecovery, true, __ATOMIC_RELEASE);
     const auto result = active.session->queue.close(deadline);
     if (result == FlushResult::Completed || result == FlushResult::Failed) {
         Session* detached = nullptr;
@@ -108,6 +152,7 @@ FlushResult closeEngine(uint64_t deadline) {
             Guard lock(registry);
             if (current == active.session) {
                 detached = current;
+                last = {current->queue.stats(), current->recovery};
                 current = nullptr;
                 missing = kClosed;
             }

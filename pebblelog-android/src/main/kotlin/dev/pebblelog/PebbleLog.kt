@@ -27,6 +27,7 @@ object PebbleLog {
 
     @Volatile
     private var opening = false
+    private var closeRunning = false
 
     @JvmStatic
     fun getInitializationResult(): InitResult? = initialization
@@ -63,7 +64,7 @@ object PebbleLog {
             } catch (_: LinkageError) {
                 InitResult.NATIVE_LOAD_FAILED
             }
-            // @JvmStatic synchronized init/close use the JVM class monitor.
+            // @JvmStatic synchronized init uses the JVM class monitor.
             synchronized(PebbleLog::class.java) {
                 initialization = result
                 opening = false
@@ -80,6 +81,30 @@ object PebbleLog {
             InitResult.STORAGE_FAILED
         }
     }
+
+    class Statistics internal constructor(private val data: LongArray) {
+        val lastAccepted get() = data[0]
+        val lastWritten get() = data[1]
+        val lastCommitted get() = data[2]
+        val lastSynced get() = data[3]
+        val queuedRecords get() = data[4]
+        val queuedBytes get() = data[5]
+        val activeBarriers get() = data[6]
+        val writerFailed get() = data[7] != 0L
+        val closing get() = data[8] != 0L
+        val recoveredSegments get() = data[9]
+        val partialSegments get() = data[10]
+        val unrecognizedSegments get() = data[11]
+        val lockedSegments get() = data[12]
+        val recoveryErrors get() = data[13]
+        val recoveryFinished get() = data[14] != 0L
+        fun queueFull(priority: Int): Long = if (priority in 2..7) data[15 + priority] else 0
+    }
+
+    @JvmStatic
+    fun getStatistics(): Statistics? = try {
+        if (initialization == null) null else Statistics(NativeBridge.nativeStats())
+    } catch (_: LinkageError) { null }
 
     private fun operation(value: Int) = when (value) {
         0 -> OperationResult.COMPLETED
@@ -100,17 +125,34 @@ object PebbleLog {
         catch (_: LinkageError) { OperationResult.FAILED }
     }
 
+    private fun closeNative(wait: Long) = try { operation(NativeBridge.nativeClose(wait)) }
+        catch (_: LinkageError) { OperationResult.FAILED }
+
+    private fun finishClose(result: OperationResult) {
+        synchronized(PebbleLog::class.java) {
+            closeRunning = false
+            initialization = if (result == OperationResult.TIMEOUT) InitResult.CLOSING else InitResult.CLOSED
+        }
+    }
+
     @JvmStatic
-    @Synchronized
     @JvmOverloads
     fun close(timeoutMillis: Long = 5000): OperationResult {
         if (timeoutMillis < 0) return OperationResult.FAILED
-        if (opening) return OperationResult.BUSY
-        if (initialization == null || initialization == InitResult.CLOSED) return OperationResult.CLOSED
+        synchronized(PebbleLog::class.java) {
+            if (opening || closeRunning) return OperationResult.BUSY
+            if (initialization == null || initialization == InitResult.CLOSED) return OperationResult.CLOSED
+            closeRunning = true
+            initialization = InitResult.CLOSING
+        }
         val wait = if (Looper.myLooper() == Looper.getMainLooper()) 0 else timeoutMillis
-        val result = try { operation(NativeBridge.nativeClose(wait)) }
-        catch (_: LinkageError) { OperationResult.FAILED }
-        initialization = if (result == OperationResult.TIMEOUT) InitResult.CLOSING else InitResult.CLOSED
+        val result = closeNative(wait)
+        if (result == OperationResult.TIMEOUT) {
+            try {
+                Thread({ finishClose(closeNative(Long.MAX_VALUE)) }, "PebbleLog-close").start()
+            } catch (_: OutOfMemoryError) { finishClose(result) }
+              catch (_: SecurityException) { finishClose(result) }
+        } else finishClose(result)
         return result
     }
 

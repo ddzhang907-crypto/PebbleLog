@@ -1,5 +1,6 @@
 #pragma once
 #include "format.h"
+#include "recovery.h"
 #include "writer_queue.h"
 #include <limits.h>
 #include <sys/types.h>
@@ -14,6 +15,7 @@ public:
     SegmentStore& operator=(const SegmentStore&) = delete;
     bool open(const char* privateRoot, const char* process, size_t maxFileBytes);
     WriterSink sink();
+    RecoveryReport recover(CancelRecovery cancel = nullptr, void* context = nullptr) const;
     const char* name() const { return sealed_; }
     size_t length() const { return used_; }
 #ifdef PEBBLELOG_STORE_TEST
@@ -31,7 +33,7 @@ private:
     bool unmap();
     bool sync();
     int dir_ = -1, fd_ = -1;
-    char active_[128]{}, sealed_[128]{};
+    char process_[NAME_MAX + 1]{}, active_[128]{}, sealed_[128]{};
     size_t max_ = 0, used_ = 0, window_ = 0, base_ = 0, mapped_ = 0;
     uint8_t* map_ = nullptr;
     format::FrameBatch batch_;

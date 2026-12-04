@@ -57,7 +57,13 @@ flowchart LR
 
 初始化线程打开 `noBackupFilesDir/pebblelog/p-<进程名>/`。系统随机 ID、创建时刻和 PID 组成段名，创建使用独占标志和私有权限。Writer 写满窗口前按实际页大小对齐，新窗口先以 `posix_fallocate` 落实空间，再映射及复制字节。接收序号、进入映射的记录前缀、已封帧和已同步进度独立统计。`flush(true, timeoutMillis)` 等待指定前缀的帧和文件、目录同步。关闭在 Writer 线程排空、解除映射、裁去预留尾并封存为 `.pblog`，下一次初始化创建新会话。宿主主线程只发起异步 Flush，关闭使用零等待。[引擎生命周期](../../pebblelog-android/src/main/cpp/engine.cpp) · [映射与封存](../../pebblelog-android/src/main/cpp/segment_store.cpp)
 
-4 KB、16 KB 模拟器均已回读 Java、Kotlin 及跨窗口大记录，核对双时钟、PID/TID、级别、来源、标志和 UTF-8 正文。Native 故障用例在扩窗时注入 ENOSPC，原件保留此前已同步帧，资源关闭后文件描述符计数回到基线。旧活跃段的自动恢复和实际跨段轮转分别见 V01-06、V01-09。[主机调用验收](../../pebblelog-sample/src/androidTestDebug/kotlin/dev/pebblelog/sample/ProductionIngressTest.kt) · [Native 故障用例](../../tests/native/segment_store_test.cpp)
+4 KB、16 KB 模拟器均已回读 Java、Kotlin 及跨窗口大记录，核对双时钟、PID/TID、级别、来源、标志和 UTF-8 正文。Native 故障用例在扩窗时注入 ENOSPC，原件保留此前已同步帧，资源关闭后文件描述符计数回到基线。旧活跃段恢复见下节，实际跨段轮转由 V01-09 验证。[主机调用验收](../../pebblelog-sample/src/androidTestDebug/kotlin/dev/pebblelog/sample/ProductionIngressTest.kt) · [Native 故障用例](../../tests/native/segment_store_test.cpp)
+
+## 退出恢复与同步进度
+
+后台线程在新会话就绪后扫描同一进程目录。只有能取得独占写锁，且文件名、进程名、随机 ID 与有效头相符的 `.active` 段可恢复。扫描按帧或 64 KiB 零尾分步进行，每 5 毫秒检查让出 CPU 的时机。完整段裁去已验证的空尾后封存。坏尾以 `.partial.pblog` 保存原字节，Parser 可返回有效前缀及确切停止原因。封存时在目录锁内核对文件身份与目标名称，以 `renameat` 改名并同步目录。[恢复实现](../../pebblelog-android/src/main/cpp/recovery.cpp)
+
+Writer 默认每秒异步封帧。同步 Flush 和最终关闭分别以实际系统同步结果推进水位。关闭超时会保留句柄，在后台完成剩余工作。`getStatistics()` 可查询四个序号水位、分级满载、恢复及关闭状态。两种页大小均已验证同步后强杀、帧内强杀、目标文件冲突、未知文件和占用写锁的段。[强杀测试](../../tests/native/recovery_test.cpp)
 
 ## H2-02 实测覆盖
 

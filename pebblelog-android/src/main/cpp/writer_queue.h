@@ -10,6 +10,7 @@ namespace pebblelog {
 
 struct QueueLimits {
     size_t records, bytes, reservedRecords, reservedBytes, controls;
+    uint32_t flushIntervalMillis = 0;
 };
 
 struct WriterSink {
@@ -81,6 +82,7 @@ private:
     Entry* ring_ = nullptr;
     Control* controls_ = nullptr;
     size_t capacity_ = 0, head_ = 0, count_ = 0;
+    uint64_t stoppedAt_ = 0;
 };
 
 }  // namespace pebblelog

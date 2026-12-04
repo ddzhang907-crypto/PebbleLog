@@ -221,6 +221,31 @@ void failures(bool failFlush) {
     CHECK(s.failed && s.written == (failFlush ? 3U : 1U) && s.committed == 0 && s.synced == 0);
 }
 
+void periodicAndClose() {
+    Sink sink;
+    WriterQueue q;
+    auto limits = standard;
+    limits.flushIntervalMillis = 10;
+    CHECK(q.start(limits, sink.callbacks()));
+    CHECK(q.offer(record(4, &sample)) == kAccepted);
+    while (q.stats().committed == 0) std::this_thread::yield();
+    CHECK(q.stats().synced == 0 && q.flush(true, deadline()) == F::Completed);
+    CHECK(q.close(deadline()) == F::Completed);
+
+    Sink blocked;
+    WriterQueue closing;
+    blocked.parkAt = 1;
+    CHECK(closing.start(standard, blocked.callbacks()));
+    CHECK(closing.offer(record(4, &sample)) == kAccepted);
+    blocked.gate.awaitEntry();
+    CHECK(closing.close(monotonicNanos()) == F::Timeout);
+    CHECK(closing.offer(record(4, &sample)) == kClosed && closing.flush(true, deadline()) == F::Closed);
+    std::thread waiter([&] { CHECK(closing.close(deadline()) == F::Completed); });
+    blocked.gate.resume();
+    waiter.join();
+    CHECK(closing.close(deadline()) == F::Completed && closing.stats().synced == 1);
+}
+
 void producers() {
     Sink sink;
     WriterQueue q;
@@ -255,6 +280,7 @@ int main() {
     selfCalls(true);
     failures(false);
     failures(true);
+    periodicAndClose();
     producers();
     std::puts("PASS writer queue: quotas x3, publication, barriers, deadlines, self-flush x2, failures x2, 4 producers");
 }

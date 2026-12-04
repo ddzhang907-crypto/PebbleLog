@@ -32,6 +32,10 @@ Writer 使用 Barrier 入队时已确定的 N。到达屏障时，须把已出�
 
 读取已封存文件时固定只读范围并持有文件描述符至完成。按运行时页大小对齐映射和同步地址，先落实空间、扩展成功后再访问，缩短前解除旧映射。同步实现可验证 `msync(MS_SYNC)`、`fdatasync` 及新建或重命名段后的父目录同步。空间不足或同步失败时保留原件、诊断和最后成功进度。清理仅涉及本进程可安全回收的 PebbleLog 封存文件。[ADR-0002](0002-android-build-baseline-and-page-size.md) · [Linux mmap](https://man7.org/linux/man-pages/man2/mmap.2.html) · [Linux fsync](https://man7.org/linux/man-pages/man2/fsync.2.html)
 
+## V01-06 恢复裁决
+
+恢复线程取得文件独占锁并核对进程与段身份。将已验证空尾裁到有效边界，损坏尾连同原始字节保存在只读的部分段，未知版本和无法确认身份的文件保留原样。新会话使用新文件 ID 和独立接收序号。采用应用私有目录中的 POSIX 改名；目录锁串行化同进程目录的 SDK 发布者，已存在的目标会留作诊断。模拟器普通应用的硬链接尝试被拒绝。旧版 Android 使用相同的改名路径。[故障与重启夹具](../../tests/native/recovery_test.cpp)
+
 ## 验收与兼容性
 
 - 用 64 KiB 上下界、128 KiB、恰好 256 KiB、256 KiB 加 1 字节及跨上限的 Emoji 验证组帧。核对正文、截断标志、校验、下一段首帧和回读条数，单条记录不能被拆成多个 Frame。
