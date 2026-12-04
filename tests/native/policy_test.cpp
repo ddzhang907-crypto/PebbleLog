@@ -75,6 +75,7 @@ int main() {
         CHECK(unlink((sub + "/" + kSegmentLockName).c_str()) == 0 && rmdir(sub.c_str()) == 0);
     }
     closedir(dirs);
+    CHECK(unlink((std::string(root) + "/" + kRetentionLockName).c_str()) == 0 || errno == ENOENT);
     CHECK(rmdir(base.c_str()) == 0 && rmdir(root) == 0);
     std::puts("PASS ingress policy: native source, precedence, UTF-8 chunking, logcat failure with durable data, fallback");
 }

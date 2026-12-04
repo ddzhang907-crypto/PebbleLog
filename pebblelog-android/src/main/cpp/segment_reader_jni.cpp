@@ -62,6 +62,16 @@ jmethodID member(JNIEnv* env, jobject object, const char* name, const char* sign
 }
 }  // namespace
 
+jint lockStorage(JNIEnv* env, jclass, jstring directory, jint kind) {
+    char path[PATH_MAX];
+    if (!readPath(env, directory, path) || kind < 0 || kind > 2) return -1;
+    const int dir = open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    if (dir < 0) return -1;
+    const int fd = kind == 2 ? lockSegmentNames(dir, false) : lockRetention(dir, kind == 1);
+    close(dir);
+    return fd;
+}
+
 jboolean snapshotStorage(JNIEnv* env, jclass, jobject collector) {
     if (!collector) return false;
     Visitor v{env, collector, member(env, collector, "onSnapshot", "(Ljava/lang/String;Ljava/lang/String;IJ)Z")};

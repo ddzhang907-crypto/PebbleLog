@@ -28,6 +28,7 @@
     public static native boolean nativeHookProbe(boolean);
     public static native boolean nativeHookEnabled(boolean);
     public static native long[] nativeStats();
+    public static native int nativeLockStorage(java.lang.String,int);
     public static native boolean nativeSnapshot(dev.pebblelog.internal.SnapshotVisitor);
     public static native java.lang.String nativeInspect(java.lang.String,int,long,java.lang.String,java.lang.String,dev.pebblelog.internal.RecordVisitor,long[]);
     public static native int nativeClose(long);

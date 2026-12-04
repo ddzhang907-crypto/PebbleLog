@@ -32,6 +32,55 @@ internal class ExportFixture {
         return requireNotNull(result)
     }
 
+    fun preservesHistoryUnderQuota() {
+        val process = app.packageName
+        val directory = File(app.noBackupFilesDir, "pebblelog/p-$process")
+        val marker = "quota-" + SystemClock.elapsedRealtimeNanos()
+        val payload = "x".repeat(8192)
+        val outputs = mutableListOf<File>()
+        fun open(limit: Long) {
+            val config = PebbleLog.Config.Builder().setLogcatEnabled(false).setMaxFileSize(384 * 1024)
+                .setMaxStorageSize(limit).build()
+            PebbleLog.init(app, config)
+            val until = SystemClock.elapsedRealtime() + 5000
+            while (PebbleLog.getInitializationResult() == PebbleLog.InitResult.ENGINE_NOT_READY &&
+                SystemClock.elapsedRealtime() < until) Thread.sleep(2)
+            assertEquals(PebbleLog.InitResult.READY, PebbleLog.getInitializationResult())
+        }
+        fun fetch(id: String? = null): List<JSONObject> {
+            val report = export(ExportConfig(process = process, fileId = id))
+            assertEquals(report.segments.toString(), ExportStatus.COMPLETE, report.status)
+            val output = requireNotNull(report.file).also(outputs::add)
+            return output.useLines { lines -> lines.map(::JSONObject).filter { it.getString("tag") == marker }.toList() }
+        }
+        try {
+            repeat(3) { session ->
+                open(64L * 1024 * 1024)
+                repeat(24) { n -> assertEquals(LogResult.ACCEPTED, Log.i(marker, "$session-$n:$payload")) }
+                assertEquals(PebbleLog.OperationResult.COMPLETED, PebbleLog.close())
+            }
+            val expected = fetch()
+            assertEquals(72, expected.size)
+            val groups = expected.groupBy { it.getString("fileId") }
+            assertEquals(3, groups.size)
+            val sources = groups.keys.associateWith { id ->
+                directory.listFiles()!!.single { it.name.endsWith("-$id.pblog") }
+            }
+            val original = sources.mapValues { it.value.readBytes() }
+            open(384L * 1024)
+            assertEquals(expected.map { it.toString() }, fetch().map { it.toString() })
+            for ((id, rows) in groups) {
+                assertEquals(rows.map { it.toString() }, fetch(id).map { it.toString() })
+                assertArrayEquals(original.getValue(id), sources.getValue(id).readBytes())
+            }
+            assertEquals(PebbleLog.OperationResult.COMPLETED, PebbleLog.flush(true))
+            assertTrue("explicit maintenance can reclaim after export", sources.values.any { !it.exists() })
+        } finally {
+            PebbleLog.close()
+            outputs.forEach { it.delete() }
+        }
+    }
+
     fun exportsFixedRangesDuringTwoProcessWrites() {
         val marker = "export-" + SystemClock.elapsedRealtimeNanos()
         val config = PebbleLog.Config.Builder().setLogcatEnabled(false).build()

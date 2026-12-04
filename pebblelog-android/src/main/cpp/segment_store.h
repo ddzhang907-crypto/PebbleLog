@@ -55,7 +55,7 @@ private:
     bool cleanupDue_ = false;
     uint32_t cleanupErrors_ = 0;
     uint64_t compressionNanos_ = 0, encryptionNanos_ = 0;
-    int dir_ = -1, fd_ = -1;
+    int root_ = -1, dir_ = -1, fd_ = -1;
     char process_[NAME_MAX + 1]{}, active_[128]{}, sealed_[128]{};
     size_t max_ = 0, used_ = 0, window_ = 0, base_ = 0, mapped_ = 0;
     uint8_t* map_ = nullptr;

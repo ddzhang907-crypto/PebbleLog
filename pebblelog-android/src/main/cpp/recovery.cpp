@@ -78,19 +78,30 @@ void recoverFile(int dir, int fd, const char* name, const char* process, Recover
     else if (intact) ++report.recovered;
     else ++report.partial;
 }
+int lockFile(int dir, const char* name, int operation) {
+    const int fd = openat(dir, name, O_RDWR | O_CREAT | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC, 0600);
+    if (fd < 0) return -1;
+    struct stat st{};
+    if (fstat(fd, &st) == 0) {
+        if (S_ISREG(st.st_mode) && st.st_nlink == 1 && st.st_uid == geteuid()) {
+            int result;
+            do { result = flock(fd, operation); } while (result != 0 && errno == EINTR);
+            if (result == 0) return fd;
+        } else errno = EINVAL;
+    }
+    const int error = errno;
+    close(fd);
+    errno = error;
+    return -1;
+}
 }  // namespace
 
 int lockSegmentNames(int dir, bool exclusive) {
-    const int fd = openat(dir, kSegmentLockName, O_RDWR | O_CREAT | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC, 0600);
-    if (fd < 0) return -1;
-    struct stat st{};
-    if (fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && st.st_nlink == 1 && st.st_uid == geteuid()) {
-        int result;
-        do { result = flock(fd, exclusive ? LOCK_EX : LOCK_SH); } while (result != 0 && errno == EINTR);
-        if (result == 0) return fd;
-    }
-    close(fd);
-    return -1;
+    return lockFile(dir, kSegmentLockName, exclusive ? LOCK_EX : LOCK_SH);
+}
+
+int lockRetention(int privateRoot, bool cleanup) {
+    return lockFile(privateRoot, kRetentionLockName, cleanup ? (LOCK_EX | LOCK_NB) : LOCK_SH);
 }
 
 bool segmentStem(const format::FileInfo& file, char* output, size_t capacity) {

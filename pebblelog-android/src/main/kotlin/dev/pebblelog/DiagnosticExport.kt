@@ -3,6 +3,7 @@ package dev.pebblelog
 import android.content.Context
 import dev.pebblelog.internal.DiagnosticJournal
 import dev.pebblelog.internal.FrameKeyException
+import dev.pebblelog.internal.StorageLease
 import java.io.File
 import java.io.IOException
 import java.util.PriorityQueue
@@ -32,9 +33,14 @@ internal object DiagnosticExporter {
         if (!busy.compareAndSet(false, true)) return false
         try {
             Thread({
-                val result = try { export(app, cfg) }
+                val result = try {
+                    StorageLease.export(app.noBackupFilesDir)?.use { export(app, cfg) }
+                        ?: DiagnosticExportResult(ExportStatus.IO_ERROR, null,
+                            issues = listOf(DiagnosticIssue(null, "export_lock_failed")))
+                }
                     catch (_: LinkageError) { DiagnosticExportResult(ExportStatus.NATIVE_UNAVAILABLE, null) }
-                    catch (_: Exception) { DiagnosticExportResult(ExportStatus.IO_ERROR, null) }
+                    catch (e: Exception) { DiagnosticExportResult(ExportStatus.IO_ERROR, null,
+                        issues = listOf(DiagnosticIssue(null, exportFailure(e)))) }
                     catch (_: OutOfMemoryError) { DiagnosticExportResult(ExportStatus.IO_ERROR, null) }
                     finally { busy.set(false) }
                 callback.onComplete(result)

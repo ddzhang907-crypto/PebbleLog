@@ -13,6 +13,7 @@ import org.junit.Test
 
 @org.junit.FixMethodOrder(org.junit.runners.MethodSorters.NAME_ASCENDING)
 class ProductionIngressTest {
+    @Test fun exportPreservesHistoryUnderQuota() = ExportFixture().preservesHistoryUnderQuota()
     @Test fun readOnlyExportDuringConcurrentWrites() = ExportFixture().exportsFixedRangesDuringTwoProcessWrites()
 
     private fun waitReady() {

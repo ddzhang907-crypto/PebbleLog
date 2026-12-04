@@ -21,6 +21,7 @@ internal class DiagnosticJournal(app: Context, encrypted: Boolean) : Closeable {
     val started = System.currentTimeMillis()
     private val sequence = AtomicLong()
     private val key: FrameKey?
+    private val privateRoot = app.noBackupFilesDir
     private val dir: File
 
     init {
@@ -71,7 +72,7 @@ internal class DiagnosticJournal(app: Context, encrypted: Boolean) : Closeable {
             }
             if (!temp.renameTo(output)) throw IOException("diagnostic_publish")
         } finally { temp.delete() }
-        prune()
+        StorageLease.cleanup(privateRoot)?.use { prune() }
         return true
     }
 

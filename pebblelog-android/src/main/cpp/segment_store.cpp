@@ -74,6 +74,7 @@ SegmentStore::~SegmentStore() {
     unmap();
     if (fd_ >= 0) ::close(fd_);
     if (dir_ >= 0) ::close(dir_);
+    if (root_ >= 0) ::close(root_);
     pthread_mutex_destroy(&files_);
 }
 
@@ -81,7 +82,7 @@ bool SegmentStore::open(const char* root, const char* process, size_t maxBytes, 
     const long page = sysconf(_SC_PAGESIZE);
     const bool encrypted = (features & format::kAesGcm) != 0;
     const size_t encryptionOverhead = encrypted ? format::kDescriptorBytes + format::kNonceBytes + format::kAuthBytes : 0;
-    if (dir_ >= 0 || !root || page <= 0 || maxBytes > INT32_MAX || storageLimit < maxBytes || !days ||
+    if (root_ >= 0 || !root || page <= 0 || maxBytes > INT32_MAX || storageLimit < maxBytes || !days ||
         (features & ~format::kFeatures) || encrypted != (descriptor != nullptr) ||
         maxBytes < format::kPlainMaxHeader + format::kMaxInnerFrame + encryptionOverhead +
         (features ? format::kBlockOverhead : 0)) return false;
@@ -95,10 +96,9 @@ bool SegmentStore::open(const char* root, const char* process, size_t maxBytes, 
     storageLimit_ = storageLimit;
     retentionDays_ = days;
     cleanupDue_ = true;
-    const int parent = ::open(root, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
-    if (parent < 0) return false;
-    const int app = directory(parent, "pebblelog");
-    ::close(parent);
+    root_ = ::open(root, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    if (root_ < 0) return false;
+    const int app = directory(root_, "pebblelog");
     if (app < 0) return false;
     dir_ = directory(app, processDir);
     ::close(app);
@@ -213,7 +213,13 @@ void SegmentStore::cleanup() {
     timespec ts{};
     if (clock_gettime(CLOCK_REALTIME, &ts) != 0) return;
     const int64_t now = static_cast<int64_t>(ts.tv_sec) * 1000 + ts.tv_nsec / 1000000;
+    const int lease = lockRetention(root_, true);
+    if (lease < 0) {
+        if (errno != EWOULDBLOCK) __atomic_fetch_add(&cleanupErrors_, 1U, __ATOMIC_RELAXED);
+        return;
+    }
     const auto result = pruneSegments(dir_, process_, storageLimit_, retentionDays_, now);
+    ::close(lease);
     __atomic_fetch_add(&cleanupErrors_, result.errors, __ATOMIC_RELAXED);
     cleanupDue_ = result.errors != 0 || result.remainingBytes > storageLimit_;
 }

@@ -5,6 +5,7 @@ import android.net.Uri
 import android.os.ParcelFileDescriptor
 import dev.pebblelog.internal.NativeBridge
 import dev.pebblelog.internal.RecordVisitor
+import dev.pebblelog.internal.StorageLease
 import java.io.File
 import java.io.IOException
 import java.util.UUID
@@ -32,6 +33,11 @@ data class ExportResult(val request: ExportConfig, val status: ExportStatus, val
                         val segments: List<SegmentCoverage>)
 fun interface ExportCallback { fun onComplete(result: ExportResult) }
 
+internal fun exportFailure(e: Exception): String = when (e.message) {
+    "cache_directory", "cache_create", "cache_publish", "source_directory" -> e.message!!
+    else -> "export_io_failed"
+}
+
 internal object Exporter {
     private val running = AtomicBoolean()
     private val idPattern = Regex("[0-9a-f]{32}")
@@ -42,9 +48,14 @@ internal object Exporter {
         if (!running.compareAndSet(false, true)) return false
         try {
             Thread({
-                val result = try { export(context, config) }
+                val result = try {
+                    StorageLease.export(context.noBackupFilesDir)?.use { export(context, config) }
+                        ?: ExportResult(config, ExportStatus.IO_ERROR, null,
+                            listOf(SegmentCoverage(config.process, config.fileId, "export_lock_failed")))
+                }
                     catch (_: LinkageError) { ExportResult(config, ExportStatus.NATIVE_UNAVAILABLE, null, emptyList()) }
-                    catch (_: Exception) { ExportResult(config, ExportStatus.IO_ERROR, null, emptyList()) }
+                    catch (e: Exception) { ExportResult(config, ExportStatus.IO_ERROR, null,
+                        listOf(SegmentCoverage(config.process, config.fileId, exportFailure(e)))) }
                     catch (_: OutOfMemoryError) { ExportResult(config, ExportStatus.IO_ERROR, null, emptyList()) }
                     finally { running.set(false) }
                 callback.onComplete(result)
@@ -107,14 +118,15 @@ internal object Exporter {
                 val barrier = PebbleLog.flush(true, 5000)
                 if (barrier != PebbleLog.OperationResult.COMPLETED)
                     coverage.add(SegmentCoverage(null, null, "flush_" + barrier.name.lowercase()))
-                NativeBridge.nativeSnapshot { dir, name, descriptor, bytes ->
+                val captured = NativeBridge.nativeSnapshot { dir, name, descriptor, bytes ->
                     own.dir = dir
                     own.name = name
                     own.length = bytes
                     own.file = ParcelFileDescriptor.fromFd(descriptor)
-                    own.inventory = File(root, dir).list()
+                    own.inventory = StorageLease.list(File(root, dir))
                     true
                 }
+                if (!captured) coverage.add(SegmentCoverage(null, null, "snapshot_unavailable"))
             }
             collect(root, cfg, own, coverage, emit)
         }
@@ -131,7 +143,7 @@ internal object Exporter {
             ?: return unavailable("process_missing")
         val dir = File(root, name)
         if (dir.canonicalFile != File(root.canonicalFile, name)) return unavailable("directory_unreadable")
-        val files = dir.list() ?: return unavailable("directory_unreadable")
+        val files = StorageLease.list(dir) ?: return unavailable("directory_unreadable")
         val candidates = files.mapNotNull(segment::matchEntire).filter { it.groupValues[2] == id }
         if (candidates.isEmpty()) return unavailable("file_missing")
         if (candidates.size != 1) return unavailable("ambiguous_file")
@@ -166,7 +178,7 @@ internal object Exporter {
             processFound = true
             val folder = File(root, dir)
             val names = if (folder.canonicalFile != File(root.canonicalFile, dir)) null
-                else if (dir == own.dir) own.inventory else folder.list()
+                else if (dir == own.dir) own.inventory else StorageLease.list(folder)
             if (names == null) {
                 coverage.add(SegmentCoverage(process, null, "directory_unreadable"))
                 continue

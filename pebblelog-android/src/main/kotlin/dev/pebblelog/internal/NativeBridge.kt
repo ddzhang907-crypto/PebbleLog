@@ -25,6 +25,7 @@ internal object NativeBridge {
     @JvmStatic external fun nativeHookEnabled(enabled: Boolean): Boolean
     @JvmStatic external fun nativeStats(): LongArray
     @JvmStatic external fun nativeClose(timeoutMillis: Long): Int
+    @JvmStatic external fun nativeLockStorage(directory: String, kind: Int): Int
     @JvmStatic external fun nativeSnapshot(collector: SnapshotVisitor): Boolean
     @JvmStatic external fun nativeInspect(path: String?, fd: Int, limit: Long, stem: String, process: String,
                                           visitor: RecordVisitor, range: LongArray): String
