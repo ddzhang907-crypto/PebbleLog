@@ -13,6 +13,7 @@ internal object NativeBridge {
     const val SOURCE_JAVA = 1
 
     @JvmStatic external fun nativeInit(config: ByteArray): Int
+    @JvmStatic external fun nativeConfigure(settings: IntArray, names: Array<String>, levels: IntArray): Boolean
     @JvmStatic external fun nativeOpen(privateRoot: String, maxFileBytes: Int, maxStorageBytes: Long, retentionDays: Int): Boolean
     @JvmStatic external fun nativeFlush(synchronous: Boolean, timeoutMillis: Long): Int
     @JvmStatic external fun nativeStats(): LongArray

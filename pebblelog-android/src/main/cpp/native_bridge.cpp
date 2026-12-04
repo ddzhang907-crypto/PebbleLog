@@ -1,5 +1,6 @@
 #include "ingress.h"
 #include "engine.h"
+#include "policy.h"
 
 namespace pebblelog {
 namespace {
@@ -50,16 +51,17 @@ jint closeStorage(JNIEnv*, jclass, jlong timeout) {
 }
 
 jint write(JNIEnv* env, jclass, jint priority, jstring tag, jstring message, jint source) {
-    constexpr jint debug = 3, javaSource = 1;
-    if (priority != debug || source != javaSource || tag == nullptr || message == nullptr ||
+    constexpr jint javaSource = 1;
+    if (priority < 2 || priority > 7 || source != javaSource || tag == nullptr || message == nullptr ||
         env->GetStringLength(tag) == 0) return kInvalidArgument;
     const uint32_t limit = __atomic_load_n(&messageLimit, __ATOMIC_ACQUIRE);
     if (limit == 0) return kNotReady;
 
     Utf8Text encodedTag, encodedMessage;
-    if (!encodeUtf8(env, tag, kMaxTagBytes, encodedTag) ||
-        !encodeUtf8(env, message, limit, encodedMessage)) return kUnavailable;
+    if (!encodeUtf8(env, tag, kMaxTagBytes, encodedTag)) return kUnavailable;
     if (encodedTag.truncated) return kInvalidArgument;
+    if (!outputsFor(priority, encodedTag.data, encodedTag.size).allowed) return kFiltered;
+    if (!encodeUtf8(env, message, limit, encodedMessage)) return kUnavailable;
 #ifdef PEBBLELOG_CONTRACT_TEST
     return capture(priority, source, encodedTag, encodedMessage);
 #else
@@ -72,7 +74,7 @@ jint write(JNIEnv* env, jclass, jint priority, jstring tag, jstring message, jin
 
 jlongArray statistics(JNIEnv* env, jclass) {
     const auto s = engineStats();
-    jlong values[24] = {
+    jlong values[26] = {
         static_cast<jlong>(s.queue.accepted), static_cast<jlong>(s.queue.written),
         static_cast<jlong>(s.queue.committed), static_cast<jlong>(s.queue.synced),
         static_cast<jlong>(s.queue.queuedRecords), static_cast<jlong>(s.queue.queuedBytes),
@@ -82,13 +84,16 @@ jlongArray statistics(JNIEnv* env, jclass) {
     };
     for (unsigned i = 0; i < 8; ++i) values[15 + i] = static_cast<jlong>(s.queue.fullByPriority[i]);
     values[23] = s.cleanupErrors;
-    jlongArray array = env->NewLongArray(24);
-    if (array) env->SetLongArrayRegion(array, 0, 24, values);
+    values[24] = mirrorFailures();
+    values[25] = static_cast<jlong>(s.queue.truncated);
+    jlongArray array = env->NewLongArray(26);
+    if (array) env->SetLongArrayRegion(array, 0, 26, values);
     return array;
 }
 
 const JNINativeMethod methods[] = {
     {"nativeInit", "([B)I", reinterpret_cast<void*>(initialize)},
+    {"nativeConfigure", "([I[Ljava/lang/String;[I)Z", reinterpret_cast<void*>(configure)},
     {"nativeOpen", "(Ljava/lang/String;IJI)Z", reinterpret_cast<void*>(openStorage)},
     {"nativeFlush", "(ZJ)I", reinterpret_cast<void*>(flushStorage)},
     {"nativeStats", "()[J", reinterpret_cast<void*>(statistics)},

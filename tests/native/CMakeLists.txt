@@ -16,6 +16,12 @@ if(UNIX OR ANDROID)
     target_compile_definitions(writer_queue_test PRIVATE PEBBLELOG_QUEUE_TEST=1)
     target_link_libraries(writer_queue_test PRIVATE Threads::Threads)
     if(ANDROID)
+        add_executable(policy_test policy_test.cpp "${engine}/engine.cpp" "${engine}/policy.cpp"
+            "${engine}/writer_queue.cpp" "${engine}/segment_store.cpp" "${engine}/recovery.cpp"
+            "${engine}/retention.cpp" "${engine}/format.cpp")
+        target_include_directories(policy_test PRIVATE "${engine}")
+        target_compile_definitions(policy_test PRIVATE PEBBLELOG_POLICY_TEST)
+        target_link_libraries(policy_test PRIVATE Threads::Threads log)
         foreach(target segment_store_test recovery_test rotation_test)
             add_executable(${target} ${target}.cpp "${engine}/segment_store.cpp"
                 "${engine}/format.cpp" "${engine}/writer_queue.cpp" "${engine}/recovery.cpp" "${engine}/retention.cpp")

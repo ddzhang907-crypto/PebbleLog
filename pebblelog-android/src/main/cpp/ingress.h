@@ -32,6 +32,7 @@ bool registerMethods(JNIEnv* env, const char* name, const JNINativeMethod (&meth
 }
 
 bool registerSmoke(JNIEnv* env);
+jboolean configure(JNIEnv* env, jclass, jintArray settings, jobjectArray names, jintArray levels);
 bool readPath(JNIEnv* env, jstring input, char (&result)[PATH_MAX]);
 jstring readSegment(JNIEnv* env, jclass, jstring path, jobject visitor);
 

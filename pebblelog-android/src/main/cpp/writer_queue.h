@@ -24,7 +24,7 @@ struct WriterSink {
 enum class FlushResult { Completed = 0, Scheduled = 1, Busy = 2, Timeout = 3, Closed = 4, Failed = 5 };
 
 struct QueueStats {
-    uint64_t accepted, written, committed, synced;
+    uint64_t accepted, written, committed, synced, truncated;
     uint64_t fullByPriority[8];
     size_t queuedRecords, queuedBytes, activeControls;
     bool failed, closing;

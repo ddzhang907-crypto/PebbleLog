@@ -9,6 +9,7 @@ struct EngineStats {
     uint32_t cleanupErrors;
 };
 EngineStats engineStats();
+void prepareEngine();
 bool startEngine(const char* privateRoot, size_t maxFileBytes, uint64_t maxStorageBytes, uint32_t retentionDays);
 int writeEngine(int priority, int source, uint16_t flags, const uint8_t* tag, size_t tagSize,
                 const uint8_t* message, size_t messageSize);

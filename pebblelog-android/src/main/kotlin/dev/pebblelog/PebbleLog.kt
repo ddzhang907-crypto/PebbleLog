@@ -7,30 +7,72 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 object PebbleLog {
-    enum class InitResult { READY, ENGINE_NOT_READY, NATIVE_LOAD_FAILED, INVALID_ARGUMENT, STORAGE_FAILED, CLOSING, CLOSED, CONFIG_CONFLICT }
+    enum class InitResult { READY, ENGINE_NOT_READY, NATIVE_LOAD_FAILED, INVALID_ARGUMENT, STORAGE_FAILED, CLOSING, CLOSED, CONFIG_CONFLICT, LOGCAT_ONLY, DISABLED }
 
     enum class OperationResult { COMPLETED, SCHEDULED, BUSY, TIMEOUT, CLOSED, FAILED }
 
-    class Config private constructor(internal val maxFileSize: Int, internal val maxStorageSize: Long,
-                                     internal val retentionDays: Int) {
+    internal data class Options(
+        val fileSize: Int = 8 * 1024 * 1024, val storageSize: Long = 64L * 1024 * 1024,
+        val days: Int = 7, val minimum: Int = 0, val mirror: Boolean = true, val storage: Boolean = true,
+        val records: Int = 8192, val bytes: Int = 4 * 1024 * 1024, val interval: Int = 1000,
+        val exact: Map<String, Int> = emptyMap(), val prefixes: Map<String, Int> = emptyMap()
+    )
+
+    class Config private constructor(internal val options: Options) {
         class Builder {
-            private var fileBytes = 8 * 1024 * 1024
-            private var storageBytes = 64L * 1024 * 1024
-            private var days = 7
-            fun setMaxFileSize(bytes: Int) = apply { fileBytes = bytes }
-            fun setMaxStorageSize(bytes: Long) = apply { storageBytes = bytes }
-            fun setRetentionDays(value: Int) = apply { days = value }
-            fun build(): Config = Config(fileBytes, storageBytes, days)
+            private var options = Options()
+            fun setMaxFileSize(bytes: Int) = apply { options = options.copy(fileSize = bytes) }
+            fun setMaxStorageSize(bytes: Long) = apply { options = options.copy(storageSize = bytes) }
+            fun setRetentionDays(value: Int) = apply { options = options.copy(days = value) }
+            fun setMinLevel(level: Int) = apply { options = options.copy(minimum = level) }
+            fun setLogcatEnabled(value: Boolean) = apply { options = options.copy(mirror = value) }
+            fun setStorageEnabled(value: Boolean) = apply { options = options.copy(storage = value) }
+            fun setQueueMaxRecords(value: Int) = apply { options = options.copy(records = value) }
+            fun setQueueMaxBytes(value: Int) = apply { options = options.copy(bytes = value) }
+            fun setFlushIntervalMs(value: Int) = apply { options = options.copy(interval = value) }
+            fun setTagLevel(tag: String?, level: Int) = apply {
+                options = options.copy(exact = options.exact + (tag.orEmpty() to level))
+            }
+            fun setTagPrefixLevel(prefix: String?, level: Int) = apply {
+                options = options.copy(prefixes = options.prefixes + (prefix.orEmpty() to level))
+            }
+            fun build(): Config = Config(options)
         }
 
-        internal fun valid() = maxFileSize >= 328102 && maxStorageSize >= maxFileSize && retentionDays in 1..36500
-        internal fun matches(other: Config) = maxFileSize == other.maxFileSize &&
-            maxStorageSize == other.maxStorageSize && retentionDays == other.retentionDays
+        internal fun valid(): Boolean = with(options) {
+            fileSize >= 328102 && storageSize >= fileSize && days in 1..36500 &&
+                (minimum == 0 || minimum in 2..8) && records in 1..65536 && bytes in 1..64 * 1024 * 1024 &&
+                interval in 1..60000 && exact.size + prefixes.size <= 64 &&
+                (exact.entries + prefixes.entries).all { (tag, level) ->
+                    level in 2..8 && tag.length in 1..128 && tag.toByteArray().size <= 128 &&
+                        Charsets.UTF_8.newEncoder().canEncode(tag)
+                }
+        }
+
+        internal fun minimumFor(tag: String, default: Int): Int {
+            options.exact[tag]?.let { return it }
+            var limit = default
+            var longest = 0
+            for ((prefix, level) in options.prefixes) {
+                if (prefix.length > longest && tag.startsWith(prefix)) {
+                    limit = level
+                    longest = prefix.length
+                }
+            }
+            return limit
+        }
+
+        internal fun configure(minimum: Int): Boolean = with(options) {
+            val mirrorFlag = if (mirror) 1 else 0
+            val storageFlag = if (storage) 2 else 0
+            val rules = exact.toList() + prefixes.map { it.key to -it.value }
+            NativeBridge.nativeConfigure(intArrayOf(minimum, mirrorFlag or storageFlag, records, bytes, interval),
+                rules.map { it.first }.toTypedArray(), rules.map { it.second }.toIntArray())
+        }
 
         @JvmSynthetic
-        internal fun encode(): ByteArray =
-            ByteBuffer.allocate(Int.SIZE_BYTES).order(ByteOrder.LITTLE_ENDIAN)
-                .putInt(256 * 1024).array()
+        internal fun encode(): ByteArray = ByteBuffer.allocate(Int.SIZE_BYTES).order(ByteOrder.LITTLE_ENDIAN)
+            .putInt(256 * 1024).array()
     }
 
     @Volatile
@@ -39,7 +81,8 @@ object PebbleLog {
     @Volatile
     private var opening = false
     private var closeRunning = false
-    private var activeConfig: Config? = null
+    @Volatile private var activeConfig: Config? = null
+    @Volatile private var activeMinimum = Log.INFO
 
     @JvmStatic
     fun getInitializationResult(): InitResult? = initialization
@@ -50,16 +93,22 @@ object PebbleLog {
         val app = context?.applicationContext ?: return InitResult.INVALID_ARGUMENT
         if (config == null || !config.valid()) return InitResult.INVALID_ARGUMENT
         initialization?.let {
-            if (it != InitResult.CLOSED) return if (activeConfig?.matches(config) == true) it else InitResult.CONFIG_CONFLICT
+            if (it != InitResult.CLOSED) return if (activeConfig?.options == config.options) it else InitResult.CONFIG_CONFLICT
         }
+        activeMinimum = if (config.options.minimum != 0) config.options.minimum else
+            if (app.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) Log.DEBUG else Log.INFO
         activeConfig = config
         val result = try {
             System.loadLibrary("pebblelog")
-            when (NativeBridge.nativeInit(config.encode())) {
-                NativeBridge.INIT_OPEN_STORAGE -> openInBackground(app, config)
-                NativeBridge.INIT_ENGINE_NOT_READY -> InitResult.ENGINE_NOT_READY
-                NativeBridge.INIT_INVALID_ARGUMENT -> InitResult.INVALID_ARGUMENT
-                else -> InitResult.NATIVE_LOAD_FAILED
+            val bridge = NativeBridge.nativeInit(config.encode())
+            when {
+                bridge == NativeBridge.INIT_INVALID_ARGUMENT -> InitResult.INVALID_ARGUMENT
+                bridge != NativeBridge.INIT_OPEN_STORAGE && bridge != NativeBridge.INIT_ENGINE_NOT_READY -> InitResult.NATIVE_LOAD_FAILED
+                !config.configure(activeMinimum) -> InitResult.INVALID_ARGUMENT
+                bridge == NativeBridge.INIT_ENGINE_NOT_READY -> InitResult.ENGINE_NOT_READY
+                config.options.storage -> openInBackground(app, config)
+                config.options.mirror -> InitResult.LOGCAT_ONLY
+                else -> InitResult.DISABLED
             }
         } catch (_: LinkageError) {
             InitResult.NATIVE_LOAD_FAILED
@@ -72,7 +121,7 @@ object PebbleLog {
         opening = true
         val worker = Runnable {
             val result = try {
-                if (NativeBridge.nativeOpen(app.noBackupFilesDir.absolutePath, config.maxFileSize, config.maxStorageSize, config.retentionDays))
+                if (NativeBridge.nativeOpen(app.noBackupFilesDir.absolutePath, config.options.fileSize, config.options.storageSize, config.options.days))
                     InitResult.READY else InitResult.STORAGE_FAILED
             } catch (_: RuntimeException) {
                 InitResult.STORAGE_FAILED
@@ -114,6 +163,8 @@ object PebbleLog {
         val recoveryErrors get() = data[13]
         val recoveryFinished get() = data[14] != 0L
         val cleanupErrors get() = data[23]
+        val logcatFailures get() = data[24]
+        val truncatedRecords get() = data[25]
         fun queueFull(priority: Int): Long = if (priority in 2..7) data[15 + priority] else 0
     }
 
@@ -173,17 +224,34 @@ object PebbleLog {
     }
 
     @JvmSynthetic
-    internal fun writeDebug(tag: String, message: String): Int {
+    internal fun admission(priority: Int, tag: String?): Int {
+        if (priority !in Log.VERBOSE..Log.ASSERT || tag.isNullOrEmpty() || tag.length > 65535)
+            return LogResult.INVALID_ARGUMENT
+        if (tag.length > 21845 && tag.toByteArray().size > 65535) return LogResult.INVALID_ARGUMENT
         val state = initialization ?: return LogResult.NOT_READY
-        if (opening) return LogResult.NOT_READY
         if (state == InitResult.CLOSING || state == InitResult.CLOSED) return LogResult.CLOSED
-        if (state == InitResult.NATIVE_LOAD_FAILED || state == InitResult.STORAGE_FAILED) return LogResult.UNAVAILABLE
+        val config = activeConfig ?: return LogResult.NOT_READY
+        if (priority < config.minimumFor(tag, activeMinimum)) return LogResult.FILTERED
+        if (opening) return LogResult.NOT_READY
+        if (state == InitResult.DISABLED ||
+            ((state == InitResult.NATIVE_LOAD_FAILED || state == InitResult.STORAGE_FAILED) && !config.options.mirror))
+            return LogResult.UNAVAILABLE
+        return LogResult.ACCEPTED
+    }
+
+    @JvmSynthetic
+    internal fun write(priority: Int, tag: String?, message: String?): Int {
+        if (message == null) return LogResult.INVALID_ARGUMENT
+        val result = admission(priority, tag)
+        if (result != LogResult.ACCEPTED || tag == null) return result
+        val state = initialization
+        if (state == InitResult.NATIVE_LOAD_FAILED || state == InitResult.STORAGE_FAILED)
+            return mirrorFallback(priority, tag, message)
         return try {
-            NativeBridge.nativeWrite(Log.DEBUG, tag, message, NativeBridge.SOURCE_JAVA)
+            NativeBridge.nativeWrite(priority, tag, message, NativeBridge.SOURCE_JAVA)
         } catch (_: LinkageError) {
-            // A mismatched library can load yet omit the write method.
             initialization = InitResult.NATIVE_LOAD_FAILED
-            LogResult.UNAVAILABLE
+            if (activeConfig?.options?.mirror == true) mirrorFallback(priority, tag, message) else LogResult.UNAVAILABLE
         }
     }
 }

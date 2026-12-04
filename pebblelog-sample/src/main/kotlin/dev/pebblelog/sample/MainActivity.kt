@@ -39,8 +39,8 @@ class MainActivity : Activity() {
             while (PebbleLog.getInitializationResult() == PebbleLog.InitResult.ENGINE_NOT_READY &&
                 SystemClock.elapsedRealtime() < deadline) Thread.sleep(10)
             val javaInit = JavaInteropProbe.initialize(app)
-            val kotlinWrite = ProductLog.d("Sample", "Kotlin")
-            val javaWrite = JavaInteropProbe.write("Sample", "Java")
+            val kotlinWrite = ProductLog.i("Sample", "Kotlin")
+            val javaWrite = JavaInteropProbe.writeInfo("Sample", "Java")
             val invalid = JavaInteropProbe.write(null, "invalid tag")
             val flush = PebbleLog.flush(true, 5000)
             val ingress = "pre=$before init=$javaInit kotlin=$kotlinWrite java=$javaWrite invalid=$invalid flush=$flush"

@@ -11,12 +11,76 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+@org.junit.FixMethodOrder(org.junit.runners.MethodSorters.NAME_ASCENDING)
 class ProductionIngressTest {
     private fun waitReady() {
         val deadline = SystemClock.elapsedRealtime() + 5000
         while (PebbleLog.getInitializationResult() == PebbleLog.InitResult.ENGINE_NOT_READY &&
             SystemClock.elapsedRealtime() < deadline) Thread.sleep(5)
         assertEquals(PebbleLog.InitResult.READY, PebbleLog.getInitializationResult())
+    }
+
+    @Test fun facadeRulesMirrorAndFallback() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val base = "PB" + SystemClock.elapsedRealtimeNanos().toString(16)
+        val exact = base + "X"
+        val cfg = PebbleLog.Config.Builder().setMinLevel(Log.WARN).setLogcatEnabled(false)
+            .setTagPrefixLevel(base, Log.INFO).setTagPrefixLevel(base + "S", Log.DEBUG)
+            .setTagLevel(exact, Log.VERBOSE).setTagLevel(base + "off", 8).build()
+        assertEquals(PebbleLog.InitResult.ENGINE_NOT_READY, PebbleLog.init(context, cfg))
+        waitReady()
+        val dir = context.noBackupFilesDir.resolve("pebblelog")
+        val prior = dir.walkTopDown().filter { it.extension == "pblog" }.toSet()
+        assertTrue(Log.isLoggable(exact, Log.VERBOSE))
+        assertTrue(!Log.isLoggable(base + "off", Log.ASSERT) && !Log.isLoggable(base, Log.DEBUG))
+        var calls = 0
+        assertEquals(LogResult.FILTERED, Log.d(base) { calls++; "unused" })
+        assertEquals(LogResult.ACCEPTED, Log.d(base + "S") { calls++; "constructed" })
+        assertEquals(1, calls)
+        assertEquals(LogResult.INVALID_ARGUMENT, Log.println(1, base, "invalid"))
+        assertTrue(Log.getStackTraceString(null).isEmpty())
+        assertTrue(JavaFacadeProbe.calls(exact).all { it == LogResult.ACCEPTED })
+        val privateMarker = "private-masked-$base"
+        assertEquals(LogResult.ACCEPTED, Log.i(base, privateMarker))
+        assertEquals(PebbleLog.OperationResult.COMPLETED, PebbleLog.close())
+        val rows = dir.walkTopDown().filter { it.extension == "pblog" && it !in prior && !it.name.endsWith(".partial.pblog") }
+            .flatMap { StorageReadProbe.read(it).asSequence() }.filter { String(it.tag, Charsets.UTF_8).startsWith(base) }.toList()
+        assertEquals(18, rows.size)
+        assertEquals((2..7).toSet(), rows.map { it.priority }.toSet())
+        assertTrue(rows.any { String(it.message, Charsets.UTF_8).contains("IllegalStateException: synthetic-trace") })
+        assertTrue(rows.any { String(it.message, Charsets.UTF_8) == privateMarker })
+        fun logcat(): String {
+            val child = ProcessBuilder("logcat","-d","-v","raw","-s","$base:I","*:S").redirectErrorStream(true).start()
+            val text = child.inputStream.bufferedReader().use { it.readText() }
+            assertEquals(0, child.waitFor())
+            return text
+        }
+        assertTrue(!logcat().contains(privateMarker))
+        val only = PebbleLog.Config.Builder().setStorageEnabled(false).setMinLevel(Log.INFO).build()
+        assertEquals(PebbleLog.InitResult.LOGCAT_ONLY, PebbleLog.init(context, only))
+        assertEquals(LogResult.LOGCAT_ONLY, Log.i(base, "mirror-masked-$base"))
+        assertTrue(logcat().contains("mirror-masked-$base"))
+        assertEquals(PebbleLog.OperationResult.COMPLETED, PebbleLog.close())
+        val disabled = PebbleLog.Config.Builder().setStorageEnabled(false).setLogcatEnabled(false).build()
+        assertEquals(PebbleLog.InitResult.DISABLED, PebbleLog.init(context, disabled))
+        assertEquals(LogResult.UNAVAILABLE, Log.i(base, "disabled"))
+        assertEquals(PebbleLog.OperationResult.COMPLETED, PebbleLog.close())
+
+        val unusable = java.io.File.createTempFile("pebblelog-test-", ".file", context.cacheDir)
+        try {
+            val fault = object : android.content.ContextWrapper(context) {
+                override fun getApplicationContext(): android.content.Context = this
+                override fun getNoBackupFilesDir(): java.io.File = unusable
+            }
+            assertEquals(PebbleLog.InitResult.ENGINE_NOT_READY, PebbleLog.init(fault, PebbleLog.Config.Builder().build()))
+            val stop = SystemClock.elapsedRealtime() + 5000
+            while (PebbleLog.getInitializationResult() == PebbleLog.InitResult.ENGINE_NOT_READY && SystemClock.elapsedRealtime() < stop)
+                Thread.sleep(5)
+            assertEquals(PebbleLog.InitResult.STORAGE_FAILED, PebbleLog.getInitializationResult())
+            assertEquals(LogResult.LOGCAT_ONLY, Log.i(base, "fallback-masked-$base"))
+            assertTrue(logcat().contains("fallback-masked-$base"))
+            assertEquals(PebbleLog.OperationResult.COMPLETED, PebbleLog.close())
+        } finally { unusable.delete() }
     }
 
     @Test fun bothCallersPersistAndReopenExactRecords() {

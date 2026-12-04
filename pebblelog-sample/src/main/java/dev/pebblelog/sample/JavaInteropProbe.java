@@ -17,6 +17,10 @@ final class JavaInteropProbe {
         return PebbleLog.init(context, new PebbleLog.Config.Builder().build());
     }
 
+    static int writeInfo(String tag, String message) {
+        return Log.i(tag, message);
+    }
+
     static int write(String tag, String message) {
         return Log.d(tag, message);
     }

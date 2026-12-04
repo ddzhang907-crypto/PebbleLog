@@ -121,6 +121,7 @@ int WriterQueue::offer(const RecordView& input, uint64_t* acceptedSequence) {
         record.sequence = sequence;
         append({record, copy, SIZE_MAX});
         stats_.accepted = sequence;
+        if (record.flags & kTruncated) ++stats_.truncated;
         ++stats_.queuedRecords;
         stats_.queuedBytes += record.tagSize + record.messageSize;
     }

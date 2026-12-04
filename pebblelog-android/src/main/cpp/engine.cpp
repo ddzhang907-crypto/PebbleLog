@@ -1,4 +1,5 @@
 #include "engine.h"
+#include "policy.h"
 #include "segment_store.h"
 #include <fcntl.h>
 #include <stdlib.h>
@@ -21,6 +22,7 @@ pthread_mutex_t registry = PTHREAD_MUTEX_INITIALIZER;
 pthread_mutex_t starting = PTHREAD_MUTEX_INITIALIZER;
 Session* current = nullptr;
 int missing = kNotReady;
+bool configured = false;
 EngineStats last{};
 
 class Guard {
@@ -40,10 +42,12 @@ void release(Session* s) {
 struct Lease {
     Session* session;
     int absent;
+    bool prepared;
     Lease() {
         Guard lock(registry);
         session = current;
         absent = missing;
+        prepared = configured;
         if (session) __atomic_add_fetch(&session->references, 1U, __ATOMIC_RELAXED);
     }
     ~Lease() { release(session); }
@@ -89,6 +93,11 @@ bool processName(char (&name)[NAME_MAX + 1]) {
 }
 }  // namespace
 
+void prepareEngine() {
+    Guard lock(registry);
+    if (!current) { missing = kNotReady; configured = true; last = {}; }
+}
+
 EngineStats engineStats() {
     Guard lock(registry);
     if (!current) return last;
@@ -108,7 +117,10 @@ bool startEngine(const char* root, size_t maxFileBytes, uint64_t maxStorageBytes
     char process[NAME_MAX + 1]{};
     void* storage = malloc(sizeof(Session));
     auto* s = storage ? new(storage) Session() : nullptr;
-    const QueueLimits limits{8192, 4 * 1024 * 1024, 256, 256 * 1024, 8, 1000};
+    uint32_t records, bytes, interval;
+    queueSettings(records, bytes, interval);
+    const QueueLimits limits{records, bytes, records / 16 < 256 ? records / 16 : 256,
+        bytes / 16 < 256 * 1024 ? bytes / 16 : 256 * 1024, 8, interval};
     const bool ready = s && processName(process) && s->store.open(root, process, maxFileBytes, maxStorageBytes, retentionDays) &&
                        s->queue.start(limits, s->store.sink());
     {
@@ -125,14 +137,28 @@ bool startEngine(const char* root, size_t maxFileBytes, uint64_t maxStorageBytes
 
 int writeEngine(int priority, int source, uint16_t flags, const uint8_t* tag, size_t tagSize,
                 const uint8_t* message, size_t messageSize) {
+    if (priority < 2 || priority > 7 || source < 1 || source > 6 || !tag || !tagSize ||
+        tagSize > kMaxTagBytes || (messageSize && !message)) return kInvalidArgument;
     Lease active;
-    if (!active.session) return active.absent;
+    if (!active.session && (active.absent == kClosed || !active.prepared)) return active.absent;
+    const auto outputs = outputsFor(priority, tag, tagSize);
+    if (!outputs.allowed) return kFiltered;
+    if (!outputs.storage || !active.session) {
+        if (outputs.mirror && (!outputs.storage || active.absent == kUnavailable))
+            return mirrorLog(priority, tag, tagSize, message, messageSize) ? kLogcatOnly : kUnavailable;
+        return outputs.storage ? active.absent : kUnavailable;
+    }
     timespec ts{};
     if (clock_gettime(CLOCK_REALTIME, &ts) != 0) return kUnavailable;
     const int64_t millis = static_cast<int64_t>(ts.tv_sec) * 1000 + ts.tv_nsec / 1000000;
     RecordView record{0, millis, monotonicNanos(), getpid(), gettid(), static_cast<uint8_t>(priority),
         static_cast<uint8_t>(source), flags, tag, tagSize, message, messageSize};
-    return active.session->queue.offer(record);
+    const int result = active.session->queue.offer(record);
+    if (outputs.mirror && (result == kAccepted || result == kUnavailable)) {
+        const bool sent = mirrorLog(priority, tag, tagSize, message, messageSize);
+        if (result == kUnavailable && sent) return kLogcatOnly;
+    }
+    return result;
 }
 
 FlushResult flushEngine(bool synchronous, uint64_t deadline) {
@@ -143,7 +169,12 @@ FlushResult flushEngine(bool synchronous, uint64_t deadline) {
 
 FlushResult closeEngine(uint64_t deadline) {
     Lease active;
-    if (!active.session) return FlushResult::Closed;
+    if (!active.session) {
+        Guard lock(registry);
+        if (current || !configured || missing == kClosed) return FlushResult::Closed;
+        missing = kClosed;
+        return FlushResult::Completed;
+    }
     __atomic_store_n(&active.session->stopRecovery, true, __ATOMIC_RELEASE);
     const auto result = active.session->queue.close(deadline);
     if (result == FlushResult::Completed || result == FlushResult::Failed) {
