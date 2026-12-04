@@ -25,7 +25,7 @@ object Diagnostics {
 
     @Synchronized
     internal fun start(app: Context, options: PebbleLog.Options) {
-        if (options.exitHistory) ExitHistoryJob.start(app, options.encryption)
+        if (options.exitHistory) ExitHistoryJob.start(app, options.encryption, options.exitTrace)
         val crash = options.crashCapture
         val timeout = options.watchdogMillis
         if (!crash && timeout == 0L) return

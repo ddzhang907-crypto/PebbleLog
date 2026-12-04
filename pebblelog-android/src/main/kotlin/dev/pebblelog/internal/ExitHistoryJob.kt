@@ -16,7 +16,7 @@ internal object ExitHistoryJob {
     @Volatile private var worker: Thread? = null
 
     @Synchronized
-    fun start(app: Context, encrypted: Boolean) {
+    fun start(app: Context, encrypted: Boolean, captureTrace: Boolean) {
         if (Build.VERSION.SDK_INT < 30) { state = ExitHistoryStatus.UNSUPPORTED; return }
         try {
             if (DiagnosticJournal.processName(app) != app.applicationInfo.processName) {
@@ -25,7 +25,7 @@ internal object ExitHistoryJob {
             }
             val thread = Thread({
                 val outcome = try {
-                    DiagnosticJournal(app, encrypted).use { PlatformHistory.collect(app, it) }
+                    DiagnosticJournal(app, encrypted).use { PlatformHistory.collect(app, it, captureTrace) }
                     ExitHistoryStatus.COMPLETE
                 } catch (_: Exception) { ExitHistoryStatus.UNAVAILABLE }
                   catch (_: OutOfMemoryError) { ExitHistoryStatus.UNAVAILABLE }
@@ -52,7 +52,7 @@ internal object ExitHistoryJob {
 
 @TargetApi(30)
 private object PlatformHistory {
-    fun collect(app: Context, journal: DiagnosticJournal) {
+    fun collect(app: Context, journal: DiagnosticJournal, captureTrace: Boolean) {
         val manager = app.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
         val limit = System.currentTimeMillis() - 7L * 86400000
         val history = manager.getHistoricalProcessExitReasons(app.packageName, 0, 16)
@@ -61,14 +61,36 @@ private object PlatformHistory {
             if (exit.packageUid != Process.myUid() || exit.timestamp < limit || exit.pid <= 0) continue
             val process = exit.processName ?: continue
             val signature = listOf(exit.packageUid, exit.pid, exit.timestamp, exit.reason, process).joinToString("/")
-            val digest = MessageDigest.getInstance("SHA-256").digest(signature.toByteArray(Charsets.UTF_8))
-            val id = digest.take(16).joinToString("") { "%02x".format(it.toInt() and 255) }
+            val id = identity(signature)
             val record = journal.event("PROCESS_EXIT", exit.timestamp).apply { remove("sessionStart") }
                 .put("eventId", id).put("process", process).put("pid", exit.pid).put("reason", exit.reason)
                 .put("reasonName", reason(exit.reason)).put("status", exit.status).put("importance", exit.importance)
                 .put("description", Diagnostics.clean(exit.description.orEmpty().take(512)))
             journal.record(record, id)
+            if (captureTrace && !ExitHistoryJob.cancelled() && (exit.reason == ApplicationExitInfo.REASON_ANR ||
+                    exit.reason == ApplicationExitInfo.REASON_CRASH_NATIVE)) trace(journal, exit, id)
         }
+    }
+
+    private fun identity(value: String): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8))
+        return digest.take(16).joinToString("") { "%02x".format(it.toInt() and 255) }
+    }
+
+    private fun trace(journal: DiagnosticJournal, exit: ApplicationExitInfo, eventId: String) {
+        val dataId = identity(eventId + "/trace/data")
+        if (journal.contains(exit.timestamp, dataId)) return
+        val native = exit.reason == ApplicationExitInfo.REASON_CRASH_NATIVE
+        val sample = if (native && Build.VERSION.SDK_INT < 31) TraceSample("unsupported_api")
+            else ExitTrace.read { exit.traceInputStream }
+        if (ExitHistoryJob.cancelled()) return
+        val item = journal.event("EXIT_TRACE", exit.timestamp).apply { remove("sessionStart") }
+            .put("eventId", eventId).put("process", exit.processName).put("pid", exit.pid)
+            .put("format", if (native) "tombstone-protobuf" else "anr-trace")
+            .put("traceStatus", sample.status).put("observedAt", System.currentTimeMillis())
+            .put("bytes", sample.bytes?.size ?: 0)
+        sample.bytes?.let { item.put("dataBase64", android.util.Base64.encodeToString(it, android.util.Base64.NO_WRAP)) }
+        journal.record(item, if (sample.bytes != null) dataId else identity(eventId + "/trace/" + sample.status))
     }
 
     private fun reason(value: Int) = when (value) {

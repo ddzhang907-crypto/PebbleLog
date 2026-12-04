@@ -30,6 +30,16 @@ class DiagnosticRunner : Instrumentation() {
         close?.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)
     }
 
+    private fun awaitDeath(lifetime: android.os.IBinder, mode: String) {
+        val died = java.util.concurrent.CountDownLatch(1)
+        try { lifetime.linkToDeath({ died.countDown() }, 0) } catch (_: android.os.RemoteException) { died.countDown() }
+        val deadline = SystemClock.elapsedRealtime() + 20000
+        while (died.count > 0 && SystemClock.elapsedRealtime() < deadline && lifetime.pingBinder()) {
+            if (!died.await(200, java.util.concurrent.TimeUnit.MILLISECONDS)) closeFixtureDialog()
+        }
+        check(died.count == 0L || !lifetime.pingBinder()) { mode + " child still alive" }
+    }
+
     private fun crash(modes: List<String> = listOf("off", "plain", "encrypted", "restore")): Map<String, Int> {
         val pids = mutableMapOf<String, Int>()
         for (mode in modes) {
@@ -45,13 +55,7 @@ class DiagnosticRunner : Instrumentation() {
             pids[mode] = pid
             if (mode == "restore") continue
             val chain = File(targetContext.filesDir, run + "-" + mode + ".chain")
-            val died = java.util.concurrent.CountDownLatch(1)
-            try { lifetime.linkToDeath({ died.countDown() }, 0) } catch (_: android.os.RemoteException) { died.countDown() }
-            val deadline = SystemClock.elapsedRealtime() + 18000
-            while (died.count > 0 && SystemClock.elapsedRealtime() < deadline && lifetime.pingBinder()) {
-                if (!died.await(200, java.util.concurrent.TimeUnit.MILLISECONDS) && chain.exists()) closeFixtureDialog()
-            }
-            check(died.count == 0L || !lifetime.pingBinder()) { mode + " child still alive" }
+            awaitDeath(lifetime, mode)
             check(chain.exists()) { mode + " prior handler marker missing" }
             check(chain.readText() == "called")
             val fresh = folder.listFiles().orEmpty().filter { it.extension == "pdiag" && it !in before }
@@ -143,6 +147,65 @@ class DiagnosticRunner : Instrumentation() {
         }
     }
 
+    private fun trace(report: Bundle) {
+        JournalProbe.traceBoundaries()
+        val sdk = android.os.Build.VERSION.SDK_INT
+        if (sdk < 30) return
+        val uri = Uri.parse("content://" + targetContext.packageName + ".encryptedcrash")
+        val reply = requireNotNull(targetContext.contentResolver.call(uri, "native-exit", run, null))
+        val pid = reply.getInt("pid")
+        awaitDeath(requireNotNull(reply.getBinder("lifetime")), "native")
+        val manager = targetContext.getSystemService(android.content.Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+        var exit: android.app.ApplicationExitInfo? = null
+        val until = SystemClock.elapsedRealtime() + 22000
+        while (exit == null && SystemClock.elapsedRealtime() < until) {
+            exit = manager.getHistoricalProcessExitReasons(targetContext.packageName, pid, 5).firstOrNull {
+                it.pid == pid && it.reason == android.app.ApplicationExitInfo.REASON_CRASH_NATIVE
+            }
+            if (exit == null) Thread.sleep(100)
+        }
+        val platform = requireNotNull(exit) { "platform did not report native crash" }
+        val expected = if (sdk >= 31) platform.traceInputStream?.use { input ->
+            val buf = ByteArray(1024 * 1024 + 1)
+            var n = 0
+            while (n < buf.size) {
+                val count = input.read(buf, n, buf.size - n)
+                if (count < 0) break
+                check(count > 0)
+                n += count
+            }
+            buf.copyOf(n)
+        } else null
+        val cfg = PebbleLog.Config.Builder().setLogcatEnabled(false).setEncryptionEnabled(true)
+            .setExitHistoryEnabled(true).setExitTraceEnabled(true).build()
+        check(PebbleLog.init(targetContext, cfg) == PebbleLog.InitResult.ENGINE_NOT_READY)
+        val done = SystemClock.elapsedRealtime() + 20000
+        while ((PebbleLog.getInitializationResult() == PebbleLog.InitResult.ENGINE_NOT_READY ||
+            Diagnostics.getExitHistoryStatus() == ExitHistoryStatus.RUNNING) && SystemClock.elapsedRealtime() < done) Thread.sleep(10)
+        check(Diagnostics.getExitHistoryStatus() == ExitHistoryStatus.COMPLETE)
+        val records = folder(targetContext.packageName).listFiles().orEmpty().filter {
+            it.name.startsWith("d-" + platform.timestamp + "-")
+        }.map(JournalProbe::read).filter { it.getInt("pid") == pid }
+        val meta = records.single { it.getString("kind") == "PROCESS_EXIT" }
+        val trace = records.single { it.getString("kind") == "EXIT_TRACE" }
+        check(meta.getString("reasonName") == "NATIVE_CRASH" && trace.getString("eventId") == meta.getString("eventId"))
+        val status = trace.getString("traceStatus")
+        val required = when {
+            sdk < 31 -> "unsupported_api"
+            expected == null -> "not_provided"
+            expected.isEmpty() -> "empty"
+            expected.size > 1024 * 1024 -> "truncated"
+            else -> "available"
+        }
+        check(status == required) { "platform/SDK trace mismatch " + required + "/" + status }
+        if (expected != null && expected.isNotEmpty()) {
+            val decoded = android.util.Base64.decode(trace.getString("dataBase64"), android.util.Base64.DEFAULT)
+            check(decoded.contentEquals(expected.copyOf(minOf(expected.size, 1024 * 1024))))
+        }
+        report.putString("trace", status + " bytes=" + trace.getInt("bytes"))
+        check(PebbleLog.close() == PebbleLog.OperationResult.COMPLETED)
+    }
+
     override fun onStart() {
         val result = Bundle()
         try {
@@ -150,6 +213,7 @@ class DiagnosticRunner : Instrumentation() {
                 "crash" -> crash()
                 "watchdog" -> watchdog()
                 "history" -> history()
+                "trace" -> trace(result)
                 else -> error("unknown phase")
             }
             result.putString("diagnostics", "PASS")

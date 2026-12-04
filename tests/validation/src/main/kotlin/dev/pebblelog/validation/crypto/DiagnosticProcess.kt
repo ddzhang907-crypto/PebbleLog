@@ -55,6 +55,11 @@ open class DiagnosticProcess : ContentProvider() {
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle {
         val app = requireNotNull(context)
         val marker = requireNotNull(arg).also { require(it.matches(Regex("validation-[a-f0-9]{12}"))) }
+        if (method == "native-exit") {
+            val pid = Process.myPid()
+            Thread({ Thread.sleep(120); Process.sendSignal(pid, 6) }, "synthetic-native-exit").start()
+            return Bundle().apply { putInt("pid", pid); putBinder("lifetime", lifetime) }
+        }
         if (method.startsWith("watchdog-")) return watchdog(method)
         if (method == "history-secondary") {
             val cfg = PebbleLog.Config.Builder().setExitHistoryEnabled(true).setLogcatEnabled(false).build()

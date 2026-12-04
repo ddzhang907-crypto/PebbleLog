@@ -23,3 +23,9 @@
 `setExitHistoryEnabled(true)` 在 Android 11 及以上使用独立后台任务查询本包最多 16 条七天内的系统历史。主进程负责本包各进程的退出事件，次进程报告 `SECONDARY_PROCESS`。低版本报告 `UNSUPPORTED`，查询状态通过 `Diagnostics.getExitHistoryStatus()` 获取。按包 UID 核对每项，保存实际进程、PID、退出时间、系统原因码、状态、重要性和有界说明。
 
 退出事件按 UID、PID、时间、原因和进程名派生稳定标识，多次启动共用同一诊断原件。系统确认的 ANR 和 Native Crash 保留各自的 reason，Watchdog 事件独立。历史数量及保存时长受系统控制。[ApplicationExitInfo](https://developer.android.com/reference/android/app/ApplicationExitInfo)
+
+## V03-04 平台 Trace
+
+同时开启 `setExitHistoryEnabled(true)` 和 `setExitTraceEnabled(true)` 后，可读取系统为本包保留的 ANR Trace（API 30+）和 Native tombstone（API 31+）。通过 `getTraceInputStream()` 分块读取最多 1 MiB，在关联的 `EXIT_TRACE` 事件中用 Base64 保留原字节。诊断加密同样适用。可用、截断、空、未提供、读取错误、拒绝访问、平台不支持使用不同状态。
+
+`eventId` 与原 `PROCESS_EXIT` 记录相同。成功数据有稳定文件标识，重复查询不会改写原件。系统暂未保留的观察单独记录，后续查询能补充新出现的数据。系统环形缓冲区可能覆盖旧 Trace。Native Trace 为平台 protobuf，测试使用本包真实退出记录逐字节比对。[平台 Trace 接口](https://developer.android.com/reference/android/app/ApplicationExitInfo#getTraceInputStream())

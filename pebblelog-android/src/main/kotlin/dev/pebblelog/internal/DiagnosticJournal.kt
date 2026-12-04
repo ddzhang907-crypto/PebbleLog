@@ -35,9 +35,12 @@ internal class DiagnosticJournal(app: Context, encrypted: Boolean) : Closeable {
         .put("schema", 1).put("sdk", "0.3-dev").put("kind", kind).put("time", time)
         .put("pid", Process.myPid()).put("process", process).put("sessionStart", started)
 
+    fun contains(time: Long, id: String) = File(dir, eventName(time, id)).isFile
+
+    private fun eventName(time: Long, id: String) = ("d-" + time + "-" + id + ".pdiag").also { require(NAME.matches(it)) }
+
     fun record(event: JSONObject, id: String = UUID.randomUUID().toString().replace("-", "")): Boolean {
-        val name = "d-" + event.getLong("time") + "-" + id + ".pdiag"
-        require(NAME.matches(name))
+        val name = eventName(event.getLong("time"), id)
         val output = File(dir, name)
         if (output.exists()) return false
         val raw = event.toString().toByteArray(Charsets.UTF_8)

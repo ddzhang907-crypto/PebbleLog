@@ -19,6 +19,7 @@ SUITES = {
     "crash": ("DiagnosticRunner", "diagnostics", ("crash",)),
     "watchdog": ("DiagnosticRunner", "diagnostics", ("watchdog",)),
     "history": ("DiagnosticRunner", "diagnostics", ("history",)),
+    "trace": ("DiagnosticRunner", "diagnostics", ("trace",)),
 }
 
 
@@ -69,6 +70,9 @@ def main():
                     check = subprocess.run([args.cli.resolve(), "--jsonl", original], capture_output=True)
                     assert check.returncode == 2 and not check.stdout and b"diagnostic=key_required" in check.stderr
                     (folder / f"{serial}-cli.log").write_bytes(check.stderr)
+            trace = re.search(r"INSTRUMENTATION_RESULT: trace=(\w+ bytes=\d+)", result)
+            if trace:
+                print(serial, trace[1], flush=True)
             metrics = re.search(r"INSTRUMENTATION_RESULT: metrics=(\[.*\])", result)
             if metrics:
                 rows = json.loads(metrics[1])
