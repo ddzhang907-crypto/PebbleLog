@@ -16,10 +16,10 @@ function Device([string]$Serial, [string[]]$Arguments) {
 $pages = @{}
 $sets = @{}
 foreach ($s in @($FourKb,$SixteenKb)) {
-    $pages[$s] = [int](Device $s @('shell','getconf','PAGE_SIZE'))
+    $pages[$s] = & (Join-Path $root 'scripts/get-device-page-size.ps1') -Adb $adb -Serial $s
     $expected = if ($s -eq $FourKb) { 4096 } else { 16384 }
     if ($pages[$s] -ne $expected) { throw "Expected page size $expected on $s" }
-    $abi = (Device $s @('shell','getprop','ro.product.cpu.abi')).Trim()
+    $abi = ((Device $s @('shell','getprop','ro.product.cpu.abi')) -join '').Trim()
     $binary = Join-Path $root "artifacts/native-build/$abi/segment_store_test"
     if (!(Test-Path $binary)) { throw 'Build native tests first using run-android.ps1.' }
     Device $s @('push',$binary,$reader)
@@ -27,7 +27,7 @@ foreach ($s in @($FourKb,$SixteenKb)) {
     Device $s @('shell','mkdir',$remote)
     Device $s @('shell',$reader,'--write-pages',$remote)
     $folder = New-Item -ItemType Directory -Path (Join-Path $evidence.FullName "$expected")
-    $names = @(Device $s @('shell','ls',"$remote/pebblelog/p-roundtrip") | ForEach-Object { $_.Trim() })
+    $names = @(Device $s @('shell','ls',"$remote/pebblelog/p-roundtrip") | ForEach-Object { $_.Trim() } | Where-Object { $_ })
     if ($names.Count -ne 2 -or @($names | Where-Object { $_ -notmatch '^pb-[0-9]+-[0-9]+-[0-9a-f]{32}\.pblog$' }).Count) {
         throw 'Expected two sealed product files'
     }
@@ -54,6 +54,7 @@ foreach ($s in @($FourKb,$SixteenKb)) {
     foreach ($local in $sets[$s]) {
         Device $s @('shell','rm',"$remote/pebblelog/p-roundtrip/$(Split-Path -Leaf $local)")
     }
+    Device $s @('shell','rm',"$remote/pebblelog/p-roundtrip/.pebblelog.lock")
     Device $s @('shell','rmdir',"$remote/pebblelog/p-roundtrip","$remote/pebblelog",$remote)
 }
 Write-Output "Evidence $($evidence.FullName)"

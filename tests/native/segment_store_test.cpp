@@ -89,7 +89,7 @@ void one(bool fail) {
     CHECK(result == (fail ? format::ScanResult::Truncated : format::ScanResult::Complete));
     CHECK(count == (fail ? 1U : 2U));
     CHECK(fail ? cursor.offset < bytes.size() : cursor.offset == bytes.size());
-    CHECK(unlink(path.c_str()) == 0 && rmdir(dir.c_str()) == 0);
+    CHECK(unlink(path.c_str()) == 0 && unlink((dir + kSegmentLockName).c_str()) == 0 && rmdir(dir.c_str()) == 0);
     CHECK(rmdir((std::string(root) + "/pebblelog").c_str()) == 0 && rmdir(root) == 0);
 }
 void writeInterchange(const char* root) {

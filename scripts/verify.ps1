@@ -126,7 +126,8 @@ try {
                 foreach ($property in @('ro.product.cpu.abi','ro.build.version.sdk')) {
                     Checked $adb @('-s',$s,'shell','getprop',$property) "$folder/$property.log"
                 }
-                Checked $adb @('-s',$s,'shell','getconf','PAGE_SIZE') "$folder/page.log"
+                & (Join-Path $PSScriptRoot 'get-device-page-size.ps1') -Adb $adb -Serial $s |
+                    Set-Content -Encoding utf8 (Join-Path $dir 'page.log')
                 & (Join-Path $PSScriptRoot 'run-sample.ps1') -Serial $s -Apk "$root/pebblelog-sample/build/outputs/apk/debug/pebblelog-sample-debug.apk" -EvidenceDir "$dir/debug"
                 Instrument $s 'debug' $folder
                 & (Join-Path $root 'tests/native/run-android.ps1') -Serial $s -EvidenceDir "$dir/native" *> "$dir/native.log"

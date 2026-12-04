@@ -117,11 +117,12 @@ bool SegmentStore::createSegment(uint64_t first, uint64_t frame) {
     if (!segmentStem(file, stem, sizeof(stem))) return false;
     snprintf(active_, sizeof(active_), "%s.active", stem);
     snprintf(sealed_, sizeof(sealed_), "%s.pblog", stem);
-    if (flock(dir_, LOCK_EX) != 0) return false;
+    const int guard = lockSegmentNames(dir_, true);
+    if (guard < 0) return false;
     fd_ = openat(dir_, active_, O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0600);
     const bool opened = fd_ >= 0 && flock(fd_, LOCK_EX | LOCK_NB) == 0;
-    const bool unlocked = flock(dir_, LOCK_UN) == 0;
-    return opened && unlocked && append(header, n);
+    ::close(guard);
+    return opened && append(header, n);
 }
 
 RecoveryReport SegmentStore::recover(CancelRecovery cancel, void* context) const {

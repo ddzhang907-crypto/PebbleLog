@@ -72,7 +72,7 @@ int main() {
             if (!strncmp(file->d_name, "pb-", 3)) CHECK(unlink((sub + "/" + file->d_name).c_str()) == 0);
         }
         closedir(files);
-        CHECK(rmdir(sub.c_str()) == 0);
+        CHECK(unlink((sub + "/" + kSegmentLockName).c_str()) == 0 && rmdir(sub.c_str()) == 0);
     }
     closedir(dirs);
     CHECK(rmdir(base.c_str()) == 0 && rmdir(root) == 0);

@@ -77,6 +77,19 @@ void recoverFile(int dir, int fd, const char* name, const char* process, Recover
 }
 }  // namespace
 
+int lockSegmentNames(int dir, bool exclusive) {
+    const int fd = openat(dir, kSegmentLockName, O_RDWR | O_CREAT | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC, 0600);
+    if (fd < 0) return -1;
+    struct stat st{};
+    if (fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && st.st_nlink == 1 && st.st_uid == geteuid()) {
+        int result;
+        do { result = flock(fd, exclusive ? LOCK_EX : LOCK_SH); } while (result != 0 && errno == EINTR);
+        if (result == 0) return fd;
+    }
+    close(fd);
+    return -1;
+}
+
 bool segmentStem(const format::FileInfo& file, char* output, size_t capacity) {
     char id[33];
     for (size_t i = 0; i < sizeof(file.id); ++i) snprintf(id + i * 2, 3, "%02x", file.id[i]);
@@ -85,11 +98,10 @@ bool segmentStem(const format::FileInfo& file, char* output, size_t capacity) {
 }
 
 bool publishSegment(int dir, int fd, const char* active, const char* sealed) {
-    // All SDK publishers lock a distinct open description for the private process directory.
-    const int lock = openat(dir, ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    const int lock = lockSegmentNames(dir, true);
     if (lock < 0) return false;
     struct stat source{}, named{}, target{};
-    const bool owned = flock(lock, LOCK_EX) == 0 && fstat(fd, &source) == 0 &&
+    const bool owned = fstat(fd, &source) == 0 &&
         fstatat(dir, active, &named, AT_SYMLINK_NOFOLLOW) == 0 &&
         source.st_dev == named.st_dev && source.st_ino == named.st_ino;
     const bool vacant = owned && fstatat(dir, sealed, &target, AT_SYMLINK_NOFOLLOW) != 0 && errno == ENOENT;
@@ -115,11 +127,12 @@ RecoveryReport recoverDirectory(int dir, const char* process, CancelRecovery can
         }
         pauseIfDue(deadline);
         if (!activeName(entry->d_name)) continue;
-        if (flock(owned, LOCK_SH) != 0) { ++report.errors; break; }
+        const int guard = lockSegmentNames(dir, false);
+        if (guard < 0) { ++report.errors; break; }
         const int fd = openat(dir, entry->d_name, O_RDWR | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
         const bool locked = fd >= 0 && flock(fd, LOCK_EX | LOCK_NB) == 0;
         const int error = errno;
-        flock(owned, LOCK_UN);
+        close(guard);
         if (locked) recoverFile(dir, fd, entry->d_name, process, report, cancel, context, deadline);
         else if (fd >= 0 && error == EWOULDBLOCK) ++report.busy;
         else if (error != ENOENT) ++report.errors;

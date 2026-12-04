@@ -21,9 +21,9 @@ function Invoke-Checked([string]$Program, [string[]]$Arguments) {
 
 foreach ($device in $Serial) {
     $deviceFile = $device -replace '[^a-zA-Z0-9_.-]', '_'
-    $abi = (Invoke-Checked $adb @('-s', $device, 'shell', 'getprop', 'ro.product.cpu.abi')).Trim()
+    $abi = ((Invoke-Checked $adb @('-s', $device, 'shell', 'getprop', 'ro.product.cpu.abi')) -join '').Trim()
     if ($abi -notin @('arm64-v8a', 'armeabi-v7a', 'x86_64')) { throw "Unsupported ABI $abi" }
-    $page = (Invoke-Checked $adb @('-s', $device, 'shell', 'getconf', 'PAGE_SIZE')).Trim()
+    $page = & (Join-Path $root 'scripts/get-device-page-size.ps1') -Adb $adb -Serial $device
     $build = Join-Path $root "artifacts/native-build/$abi"
     $configure = @('-S', $PSScriptRoot, '-B', $build, '-G', 'Ninja',
         "-DCMAKE_MAKE_PROGRAM=$cmakeBin/ninja.exe", "-DCMAKE_TOOLCHAIN_FILE=$toolchain",
@@ -34,14 +34,18 @@ foreach ($device in $Serial) {
         $remote = "/data/local/tmp/pebblelog-$target"
         Invoke-Checked $adb @('-s', $device, 'push', (Join-Path $build $target), $remote)
         Invoke-Checked $adb @('-s', $device, 'shell', 'chmod', '700', $remote)
-        $testArgs = @('-s', $device, 'shell', $remote)
+        $testCommand = $remote
         if ($target -eq 'format_test') {
             $fixture = '/data/local/tmp/pebblelog-v1.pblog'
             Invoke-Checked $adb @('-s', $device, 'push', (Join-Path $root 'tests/fixtures/v1.pblog'), $fixture)
-            $testArgs += $fixture
+            $testCommand += " $fixture"
         }
-        Invoke-Checked $adb $testArgs |
-            Tee-Object -FilePath (Join-Path $EvidenceDir "$deviceFile-$abi-$page-$target.log")
+        $testCommand += '; code=$?; echo PEBBLELOG_TEST_EXIT=$code'
+        $lines = @(Invoke-Checked $adb @('-s',$device,'shell',$testCommand))
+        $lines | Tee-Object -FilePath (Join-Path $EvidenceDir "$deviceFile-$abi-$page-$target.log")
+        if (!($lines -match '^PEBBLELOG_TEST_EXIT=0\s*$') -or !($lines -match '^PASS\b')) {
+            throw "$target failed on $device"
+        }
     }
 }
 Write-Output ("Evidence " + (Split-Path -Leaf $EvidenceDir))

@@ -51,8 +51,10 @@ if (-not $sdk -or -not (Test-Path -LiteralPath $sdk -PathType Container)) {
             $online = @($devices -match ('^' + [regex]::Escape($device) + '\s+device\s*$')).Count -gt 0
             Report "ADB $device" $online 'target online'
             if ($online) {
-                $page = (& $adb -s $device shell getconf PAGE_SIZE) -join ''
-                Report "page $device" ($LASTEXITCODE -eq 0 -and $page.Trim() -in @('4096','16384')) $page.Trim()
+                try {
+                    $page = & (Join-Path $PSScriptRoot 'get-device-page-size.ps1') -Adb $adb -Serial $device
+                    Report "page $device" ($page -in @(4096,16384)) ([string]$page)
+                } catch { Report "page $device" $false 'measurement unavailable' }
             }
         }
     }

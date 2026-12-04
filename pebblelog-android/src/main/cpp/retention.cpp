@@ -88,7 +88,8 @@ CleanupReport pruneSegments(int dir, const char* process, uint64_t maxBytes, uin
     DIR* entries = fdopendir(owned);
     if (!entries) { close(owned); ++report.errors; return report; }
     auto* files = static_cast<Inventory*>(calloc(1, sizeof(Inventory)));
-    if (!files || flock(owned, LOCK_EX) != 0) ++report.errors;
+    const int guard = lockSegmentNames(dir, true);
+    if (!files || guard < 0) ++report.errors;
     while (!report.errors) {
         files->count = 0;
         files->bytes = 0;
@@ -116,6 +117,7 @@ CleanupReport pruneSegments(int dir, const char* process, uint64_t maxBytes, uin
         if (!files->overflow || !removed) break;
     }
     free(files);
+    if (guard >= 0) close(guard);
     closedir(entries);
     return report;
 }

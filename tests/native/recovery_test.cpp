@@ -109,7 +109,8 @@ void recover(bool torn) {
         CHECK(unlink(sealed.c_str()) == 0);
     }
     CHECK(!strcmp(readSealedSegment(current.c_str(), nullptr, nullptr), "complete"));
-    CHECK(unlink(current.c_str()) == 0 && unlink(foreign.c_str()) == 0 && rmdir(dir.c_str()) == 0);
+    CHECK(unlink(current.c_str()) == 0 && unlink(foreign.c_str()) == 0);
+    CHECK(unlink((dir + kSegmentLockName).c_str()) == 0 && rmdir(dir.c_str()) == 0);
     CHECK(rmdir((std::string(root) + "/pebblelog").c_str()) == 0 && rmdir(root) == 0);
 }
 }  // namespace

@@ -29,7 +29,7 @@ $apkFile = (Resolve-Path -LiteralPath $Apk).Path
 Get-FileHash -Algorithm SHA256 -LiteralPath $apkFile | Select-Object -ExpandProperty Hash |
     Set-Content (Join-Path $EvidenceDir 'apk.sha256')
 if ((Device @('get-state')) -ne 'device') { throw 'Target is unavailable' }
-$page = (Device @('shell', 'getconf', 'PAGE_SIZE')).Trim()
+$page = & (Join-Path $PSScriptRoot 'get-device-page-size.ps1') -Adb $adb -Serial $Serial
 Device @('install', '-r', $apkFile) | Tee-Object (Join-Path $EvidenceDir 'install.log')
 $activity = 'dev.pebblelog.sample/.MainActivity'
 Device @('shell','am','start','-W','-S','-n',$activity) | Tee-Object (Join-Path $EvidenceDir 'launch.log')

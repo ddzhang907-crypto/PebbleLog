@@ -79,7 +79,7 @@ function Test-Host([string]$Label, [string]$Mode, [string]$HostStl, [string[]]$E
         $null = New-Item -ItemType Directory -Path $device
         $choices = @('default')
         if ($AllReportedAbis) {
-            $declared = (& $adb -s $s shell getprop ro.product.cpu.abilist).Trim().Split(',')
+            $declared = ((& $adb -s $s shell getprop ro.product.cpu.abilist) -join '').Trim().Split(',')
             $choices = @($declared | Where-Object { $_ -in $abis })
             if (!$choices.Count) { throw "No supported product ABI on $s" }
             [array]::Reverse($choices)

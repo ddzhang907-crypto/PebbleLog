@@ -9,6 +9,9 @@ struct RecoveryReport {
     bool finished = false;
 };
 using CancelRecovery = bool (*)(void*);
+constexpr char kSegmentLockName[] = ".pebblelog.lock";
+// Each caller obtains its own open description. Close the returned fd to release the lock.
+int lockSegmentNames(int dir, bool exclusive);
 bool segmentStem(const format::FileInfo& info, char* output, size_t capacity);
 bool publishSegment(int dir, int file, const char* active, const char* sealed);
 RecoveryReport recoverDirectory(int dir, const char* process, CancelRecovery cancel = nullptr, void* context = nullptr);
