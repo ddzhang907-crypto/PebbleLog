@@ -20,6 +20,12 @@
 
 同一套 Kotlin 依赖与 R8 开关下，无 STL 方案相对静态 STL 宿主空包约增 **45 KiB**。显式链接静态 STL 候选约增 **577 KiB**。共享方案在已经携带同一份运行库的宿主上约增 **43 KiB**，该宿主空包自身约 **3.63 MiB**。数值含实验探针和 ZIP 对齐填充。最终产品接入体积由 V01-13 重测。
 
+## 产品 C ABI v1
+
+宿主启用 Prefab 后调用 `find_package(pebblelog-android REQUIRED CONFIG)`，链接 `pebblelog-android::pebblelog`，包含 `<pebblelog/log.h>`。也可从同一 AAR 取公开头文件与当前 ABI 的 `jni/<abi>/libpebblelog.so`。`pb_log_abi_version()` 返回 1。字符串入口接收 UTF-8，`pb_log_write_bytes` 支持内嵌 NUL；入队后宿主可立即复用缓冲区。`PB_LOGI` 等宏默认只记录 Tag 和正文，定义 `PEBBLELOG_INCLUDE_LOCATION` 时附加源文件基名和行号。整数接收码与 JVM 一致。
+
+`tests/native-delivery/verify.ps1 -Product -Serial <模拟器序列号>` 从正式 Release AAR 构建独立 R8 宿主，分别验证两种导入方式、Java/Kotlin/C/C++ 共写回读、三 ABI 符号表和打包对齐。
+
 ## 边界与复验
 
 x86_64 模拟器实际共加载，无 STL 胜出方案在 4 KB 和 16 KB 上均执行过跨库调用。32 位与 64 位 ARM 此片取得三 ABI 的编译、链接、符号和打包证据。运行库类型、公开 C 接口或交付依赖变化时重跑矩阵。若未来必须引入 STL，重新评估 ABI 隔离、宿主冲突与包体代价。[运行库限制](0002-android-build-baseline-and-page-size.md) · [执行台账](../../artifacts/v0.5/execution.md)

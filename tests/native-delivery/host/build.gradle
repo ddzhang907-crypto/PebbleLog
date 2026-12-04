@@ -5,18 +5,23 @@ plugins {
 apply from: rootProject.file('gradle/android-common.gradle')
 
 def mode = providers.gradleProperty('deliveryMode').getOrElse('baseline')
+def product = providers.gradleProperty('deliveryProduct').isPresent()
 def runtime = providers.gradleProperty('deliveryHostRuntime').getOrElse('c++_static')
 if (!(mode in ['baseline', 'prefab', 'explicit'])) {
     throw new GradleException("Unexpected evaluation mode: $mode")
 }
 android {
     namespace = 'dev.pebblelog.delivery'
+    if (product) {
+        sourceSets.main.java.setSrcDirs(['src/product/java'])
+        sourceSets.main.kotlin.setSrcDirs(['src/product/kotlin'])
+    }
     defaultConfig {
         applicationId = 'dev.pebblelog.delivery'
         targetSdk = 37
         buildConfigField 'boolean', 'WITH_SDK', (mode != 'baseline').toString()
         externalNativeBuild.cmake {
-            arguments "-DANDROID_STL=$runtime", "-DDELIVERY_MODE=$mode"
+            arguments "-DANDROID_STL=$runtime", "-DDELIVERY_MODE=$mode", "-DDELIVERY_PRODUCT=${product ? 'ON' : 'OFF'}"
             if (mode == 'explicit') {
                 arguments "-DDELIVERY_AAR_DIR=${providers.gradleProperty('deliveryExtracted').get()}"
             }

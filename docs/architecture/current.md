@@ -13,6 +13,8 @@ Java 和 Kotlin 共用 `PebbleLog.init` 和 `Log.d`。正式构建通过 JNI、�
 flowchart LR
     Host["Sample · Kotlin 和 Java"] --> API["PebbleLog.init / Log.d"]
     API -->|"NativeBridge / JNI"| Native["libpebblelog.so"]
+    Client["宿主 C / C++"] -->|"Prefab 或显式链接"| CAPI["pb_log_write / pb_log_write_bytes"]
+    CAPI --> Filter
     Native --> Encode["标准 UTF-8"]
     Encode -->|"正式构建"| Filter["级别和 Tag 过滤"]
     Filter --> Queue["有界 FIFO"]
@@ -27,7 +29,7 @@ flowchart LR
 
 同一个 `JNI_OnLoad` 注册产品的配置、打开、写入、Flush、关闭及只读遍历方法和 `NativeSmoke` 的三个静态方法。Smoke 可以独立加载共享库，读取编译时 ABI 和 `sysconf(_SC_PAGESIZE)`，并做 64 位整数减法。两个桥接类的 R8 保留规则均随 AAR 分发。[产品注册表](../../pebblelog-android/src/main/cpp/native_bridge.cpp) · [Smoke 实现](../../pebblelog-android/src/main/cpp/native_smoke.cpp) · [Consumer rules](../../pebblelog-android/consumer-rules.pro)
 
-Smoke 仅依赖 JNI 和系统 C 接口，CMake 使用 `ANDROID_STL=none` 且关闭 C++ 异常与 RTTI。`c++_shared` 会把共享运行库及其 ABI 兼容责任带入宿主，r29 随附的 32 位 ARM 版本也未达到项目对齐要求。`c++_static` 会把所用运行库代码链接进每个使用它的共享库，多个库间传递 STL 对象、异常或内存所有权需要额外约束。本切片无需两者。V01-02 的独立测试工程通过真实 AAR 对比三种运行库及两种导入方式。推荐产品引擎沿用无 STL；公开 C 入口交付时采用 Prefab。当前正式产品仍只发布现有 JVM/JNI 接口。[混合宿主实测与裁决](../adr/0005-native-delivery.md)[构建基线与运行库约束](../adr/0002-android-build-baseline-and-page-size.md)
+Smoke 仅依赖 JNI 和系统 C 接口，CMake 使用 `ANDROID_STL=none` 且关闭 C++ 异常与 RTTI。`c++_shared` 会把共享运行库及其 ABI 兼容责任带入宿主，r29 随附的 32 位 ARM 版本也未达到项目对齐要求。`c++_static` 会把所用运行库代码链接进每个使用它的共享库，多个库间传递 STL 对象、异常或内存所有权需要额外约束。本切片无需两者。V01-02 的独立测试工程通过真实 AAR 对比三种运行库及两种导入方式。正式 AAR 沿用无 STL，并通过 Prefab 包 `pebblelog-android` 的 `pebblelog` 模块交付 `<pebblelog/log.h>`。C、C++ 写入和 JVM 使用同一筛选、队列和 Writer，Native 来源在文件中记为 2。[混合宿主实测与裁决](../adr/0005-native-delivery.md)[构建基线与运行库约束](../adr/0002-android-build-baseline-and-page-size.md)
 
 ## V01-01 产品入口
 

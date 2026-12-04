@@ -135,6 +135,16 @@ bool startEngine(const char* root, size_t maxFileBytes, uint64_t maxStorageBytes
     return ready;
 }
 
+int admissionEngine(int priority, const uint8_t* tag, size_t tagSize) {
+    Lease active;
+    if (!active.session && (active.absent == kClosed || !active.prepared)) return active.absent;
+    const auto out = outputsFor(priority, tag, tagSize);
+    if (!out.allowed) return kFiltered;
+    if (!out.storage) return out.mirror ? kAccepted : kUnavailable;
+    if (!active.session) return active.absent == kUnavailable && out.mirror ? kAccepted : active.absent;
+    return kAccepted;
+}
+
 int writeEngine(int priority, int source, uint16_t flags, const uint8_t* tag, size_t tagSize,
                 const uint8_t* message, size_t messageSize) {
     if (priority < 2 || priority > 7 || source < 1 || source > 6 || !tag || !tagSize ||

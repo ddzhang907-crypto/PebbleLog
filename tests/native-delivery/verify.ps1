@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([Parameter(Mandatory)][string]$Serial)
+param([Parameter(Mandatory)][string[]]$Serial, [switch]$Product, [switch]$Offline)
 
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -10,7 +10,8 @@ $adb = Join-Path $sdk 'platform-tools/adb.exe'
 $readelf = Join-Path $sdk 'ndk/29.0.14206865/toolchains/llvm/prebuilt/windows-x86_64/bin/llvm-readelf.exe'
 $zipalign = Join-Path $sdk 'build-tools/36.0.0/zipalign.exe'
 $gradle = Join-Path $root 'gradlew.bat'
-$run = Join-Path $root ('artifacts/test-runs/V01-02-' + (Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
+$slice = if ($Product) { 'V01-08' } else { 'V01-02' }
+$run = Join-Path $root ("artifacts/test-runs/$slice-" + (Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
 $null = New-Item -ItemType Directory -Path $run
 $abis = @('arm64-v8a', 'armeabi-v7a', 'x86_64')
 
@@ -24,7 +25,9 @@ function Invoke-Logged([string]$Command, [string[]]$Arguments, [string]$Log) {
 }
 
 function Build-Fixture([string]$Task, [string[]]$Properties, [string]$Log) {
-    Invoke-Logged $gradle (@('--console=plain','-p',$root,'-PpebblelogDeliveryEvaluation',$Task) + $Properties) $Log
+    $argsList = @('--console=plain','-p',$root,'-PpebblelogDeliveryEvaluation',$Task) + $Properties
+    if ($Offline) { $argsList += '--offline' }
+    Invoke-Logged $gradle $argsList $Log
 }
 
 function Read-Library([string]$File, [string]$Log) {
@@ -58,19 +61,28 @@ function Test-Host([string]$Label, [string]$Mode, [string]$HostStl, [string[]]$E
         if (-not $libraries.Contains("$abi/libhostprobe.so")) { throw "Missing host SDK library on $abi" }
         if ($Mode -ne 'baseline') {
             $candidate = $libraries["$abi/libpebblelog.so"]
-            if (-not $candidate -or 'pb_delivery_probe' -notin $candidate.exports -or
-                'JNI_OnLoad' -notin $candidate.exports -or
+            if (-not $candidate -or 'JNI_OnLoad' -notin $candidate.exports -or
                 'libpebblelog.so' -notin $libraries["$abi/libhostprobe.so"].needed) {
                 throw "Binary C consumer contract failed on $abi"
             }
+            if ($Product) {
+                $public = @('JNI_OnLoad','pb_log_abi_version','pb_log_is_loggable','pb_log_write','pb_log_write_at','pb_log_write_bytes')
+                if (Compare-Object ($public | Sort-Object) ($candidate.exports | Sort-Object)) {
+                    throw "Unexpected product exports on $abi"
+                }
+            } elseif ('pb_delivery_probe' -notin $candidate.exports) { throw "Missing fixture probe on $abi" }
         }
     }
-    Invoke-Logged $adb @('-s',$Serial,'install','-r','-t',$apk) (Join-Path $dir 'install.log')
-    $deviceLog = Join-Path $dir 'device.log'
-    Invoke-Logged $adb @('-s',$Serial,'shell','am','instrument','-w','dev.pebblelog.delivery/.DeliveryRunner') $deviceLog
-    if (-not (Select-String -Quiet -LiteralPath $deviceLog -Pattern 'delivery=PASS') -or
-        -not (Select-String -Quiet -LiteralPath $deviceLog -Pattern 'INSTRUMENTATION_CODE: -1')) {
-        throw "Mixed host call failed. See $deviceLog"
+    foreach ($s in $Serial) {
+        $device = Join-Path $dir ($s -replace '[^a-zA-Z0-9_.-]', '_')
+        $null = New-Item -ItemType Directory -Path $device
+        Invoke-Logged $adb @('-s',$s,'install','-r','-t',$apk) (Join-Path $device 'install.log')
+        $deviceLog = Join-Path $device 'device.log'
+        Invoke-Logged $adb @('-s',$s,'shell','am','instrument','-w','dev.pebblelog.delivery/.DeliveryRunner') $deviceLog
+        if (-not (Select-String -Quiet -LiteralPath $deviceLog -Pattern 'delivery=PASS') -or
+            -not (Select-String -Quiet -LiteralPath $deviceLog -Pattern 'INSTRUMENTATION_CODE: -1')) {
+            throw "Mixed host call failed. See $deviceLog"
+        }
     }
     $misaligned = @($libraries.Keys | Where-Object { -not $libraries[$_].aligned16k })
     $bytes = (Get-Item -LiteralPath $apk).Length
@@ -80,6 +92,21 @@ function Test-Host([string]$Label, [string]$Mode, [string]$HostStl, [string[]]$E
 
 $results = @()
 Write-Host "Evidence: $run"
+if ($Product) {
+    Build-Fixture ':pebblelog-android:assembleRelease' @() (Join-Path $run 'product.log')
+    $aar = Join-Path $run 'pebblelog-android-release.aar'
+    Copy-Item -LiteralPath (Join-Path $root 'pebblelog-android/build/outputs/aar/pebblelog-android-release.aar') -Destination $aar
+    $extracted = Join-Path $run 'aar'
+    [IO.Compression.ZipFile]::ExtractToDirectory($aar, $extracted)
+    foreach ($mode in @('prefab','explicit')) {
+        $extra = @('-PdeliveryProduct',"-PdeliveryAar=$aar","-PdeliveryExtracted=$($extracted.Replace('\','/'))")
+        $result = Test-Host "product-$mode" $mode 'c++_static' $extra
+        if ($result.misaligned.Count) { throw "Product host contains an unaligned library: $mode" }
+        $results += $result
+    }
+    $results | ConvertTo-Json -Depth 8 | Out-File -Encoding utf8 (Join-Path $run 'matrix.json')
+    return
+}
 foreach ($stl in @('c++_static','c++_shared')) {
     $results += Test-Host "baseline-$stl" 'baseline' $stl @()
 }
