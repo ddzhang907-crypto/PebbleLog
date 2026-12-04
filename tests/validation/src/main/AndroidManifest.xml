@@ -11,5 +11,6 @@
     <instrumentation android:name=".DiagnosticRunner" android:targetPackage="dev.pebblelog.validation.crypto" />
     <instrumentation android:name=".CryptoRunner" android:targetPackage="dev.pebblelog.validation.crypto" />
     <instrumentation android:name=".HookRunner" android:targetPackage="dev.pebblelog.validation.crypto" />
+    <instrumentation android:name=".SystemAccessRunner" android:targetPackage="dev.pebblelog.validation.crypto" />
     <instrumentation android:name=".KeyRunner" android:targetPackage="dev.pebblelog.validation.crypto" />
 </manifest>

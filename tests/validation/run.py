@@ -15,6 +15,7 @@ SUITES = {
     "hook-translation": ("HookRunner", "hook", ("translated",)),
     "hook-stats": ("HookRunner", "hook", ("metrics",)),
     "hook": ("HookRunner", "hook", ("capture",)),
+    "system-access": ("SystemAccessRunner", "access", ("inspect",)),
     "keys": ("KeyRunner", "keys", ("create", "read")),
     "frames": ("CryptoRunner", "frames", ("create", "read")),
     "compat": ("CryptoRunner", "frames", ("create", "read", "compat")),

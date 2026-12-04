@@ -1,0 +1,5 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.READ_LOGS" />
+    <application android:label="PebbleLog synthetic host" android:allowBackup="false" />
+    <instrumentation android:name=".SystemRunner" android:targetPackage="dev.pebblelog.systemfixture.host" />
+</manifest>

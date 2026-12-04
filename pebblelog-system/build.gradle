@@ -1,0 +1,4 @@
+plugins { id 'com.android.library' }
+apply from: rootProject.file('gradle/android-common.gradle')
+
+android { namespace = 'dev.pebblelog.system' }

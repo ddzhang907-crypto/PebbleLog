@@ -7,6 +7,7 @@ Java 和 Kotlin 共用 `PebbleLog.init` 和 `Log.d`。正式构建通过 JNI、�
 | 模块 | 职责 | 入口 |
 |---|---|---|
 | `pebblelog-android` | AGP 编译 Kotlin，调用 CMake/NDK 生成各个 ABI 的 `libpebblelog.so`，把 JVM 类、Native 库及 JNI consumer rules 一起交付到 AAR | [Library 配置](../../pebblelog-android/build.gradle) · [CMake 目标](../../pebblelog-android/src/main/cpp/CMakeLists.txt) |
+| `pebblelog-system` | 独立可选 AAR，检查当前安装包的系统日志权限与平台版本 | [权限边界](../adr/0009-scoped-system-logs.md) |
 | `pebblelog-sample` | Kotlin Activity 和 Java 调用方分别验证产品入口与工程 Smoke，以 `PebbleLogIngress` 和 `PebbleLogSmoke` 输出合成测试结果。Release 启用 R8，使用本机调试签名供设备验收 | [Sample 配置](../../pebblelog-sample/build.gradle) · [Activity](../../pebblelog-sample/src/main/kotlin/dev/pebblelog/sample/MainActivity.kt) |
 
 ```mermaid

@@ -24,7 +24,7 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = 'PebbleLog'
-include ':pebblelog-android', ':pebblelog-sample'
+include ':pebblelog-android', ':pebblelog-sample', ':pebblelog-system'
 
 if (providers.gradleProperty('pebblelogDeliveryEvaluation').isPresent()) {
     include ':evaluation:pebblelog', ':evaluation:host'
@@ -34,6 +34,8 @@ if (providers.gradleProperty('pebblelogDeliveryEvaluation').isPresent()) {
 }
 
 if (providers.gradleProperty('pebblelogValidation').isPresent()) {
+    include ':system-host'
+    project(':system-host').projectDir = file('tests/system/host')
     include ':validation'
     project(':validation').projectDir = file('tests/validation')
 }
