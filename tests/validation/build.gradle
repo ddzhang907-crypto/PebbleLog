@@ -1,0 +1,19 @@
+plugins { id 'com.android.application' }
+apply from: rootProject.file('gradle/android-common.gradle')
+
+android {
+    namespace = 'dev.pebblelog.validation.crypto'
+    defaultConfig {
+        applicationId = 'dev.pebblelog.validation.crypto'
+        targetSdk = 37
+        versionCode = 1
+        versionName = '1'
+    }
+    buildTypes.release {
+        minifyEnabled = true
+        signingConfig = signingConfigs.debug
+        proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+    }
+}
+
+dependencies { implementation project(':pebblelog-android') }

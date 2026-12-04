@@ -60,6 +60,10 @@ flowchart LR
 
 `FrameBatch` 将完整记录编码为小端帧，按 64 KiB 目标组批。`format::scan` 从有界输入中回读同一格式。校验覆盖帧头和载荷，只有整帧的记录、序号和提交标记均有效才调用访问器。恢复调用方可以复用游标，区分预算耗尽、预分配空尾及损坏。该组件不依赖 Android 或文件系统，Windows 与两种 Android 页大小已通过同一套逐字节样本验证。[已定稿格式](../adr/0004-v01-storage-and-recovery.md#v1-二进制布局v01-04)
 
+## Android 密钥管理
+
+`internal.FrameKeys` 在应用私有目录锁内建立 Android Keystore 主密钥，每个写会话独立包裹随机 DEK。用现有主密钥打开描述符，失败时区分缺失、拒绝和提供方不可用。专用 R8 测试宿主跨进程重启检查包裹、解包和失钥行为。[密钥生命周期](../adr/0006-frame-codecs-and-keys.md)
+
 ## v2 可选压缩
 
 `Config.Builder.setCompressionEnabled(true)` 使 Writer 生成 v2 文件。每帧含独立算法标记、原始长度与存储长度。小于 1 KiB 或试压后没有变小的载荷直接封装。SDK 恢复、导出和桌面 CLI 共享有界解压与原有记录校验。关闭压缩时继续生成 v1。静态链接的 LZ4 来自上游 v1.11.1，许可证随源码保留。[格式决策](../adr/0006-frame-codecs-and-keys.md)

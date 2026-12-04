@@ -33,6 +33,11 @@ if (providers.gradleProperty('pebblelogDeliveryEvaluation').isPresent()) {
     project(':evaluation:host').projectDir = file('tests/native-delivery/host')
 }
 
+if (providers.gradleProperty('pebblelogValidation').isPresent()) {
+    include ':validation'
+    project(':validation').projectDir = file('tests/validation')
+}
+
 if (providers.gradleProperty('pebblelogBenchmark').isPresent()) {
     include ':benchmark'
     project(':benchmark').projectDir = file('tests/benchmark')
