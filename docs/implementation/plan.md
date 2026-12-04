@@ -36,16 +36,18 @@ Tasks:
 
 Tasks:
 
-- [ ] Ask Codex to inspect the repository and summarize its current state.
-- [ ] Ask Codex to prepare a small documentation-only task plan.
-- [ ] Verify that it checks Git status before edits.
-- [ ] Verify that it reports documentation impact.
-- [ ] Verify that `prepare-commit` stages only explicit task files.
-- [ ] Verify that it waits for explicit approval before `git commit`.
+- [x] Ask Codex to inspect the repository and summarize its current state.
+- [x] Ask Codex to prepare a small documentation-only task plan.
+- [x] Verify that it checks Git status before edits.
+- [x] Verify that it reports documentation impact.
+- [x] Verify that `prepare-commit` stages only explicit task files.
+- [x] Verify that it waits for explicit approval before `git commit`.
 
 **Acceptance:**
 
 A task can move from READY through REVIEW_READY and COMMIT_PREPARED without an unapproved commit.
+
+H1 已通过验收，README 任务提交为 `c9f948d`。[H1 验收报告](../engineering/H1_ACCEPTANCE.md)
 
 ## H2 — Android Build and Device Environment
 
