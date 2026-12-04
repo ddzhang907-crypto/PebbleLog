@@ -72,11 +72,16 @@ final class Envelope {
         return bytes.toByteArray();
     }
 
-    static OutputStream encrypt(byte[] publicBytes, OutputStream destination) throws GeneralSecurityException, IOException {
+    static KeysetHandle checkedRecipient(byte[] publicBytes) throws GeneralSecurityException {
         if (publicBytes.length == 0 || publicBytes.length > MAX_KEY_BYTES) throw new GeneralSecurityException("public_key_size");
-        Configuration cfg = configuration();
-        KeysetHandle recipient = TinkProtoKeysetFormat.parseKeysetWithoutSecret(publicBytes, cfg);
+        KeysetHandle recipient = TinkProtoKeysetFormat.parseKeysetWithoutSecret(publicBytes, configuration());
         requireProfile(recipient, RECIPIENT);
+        return recipient;
+    }
+
+    static OutputStream encrypt(byte[] publicBytes, OutputStream destination) throws GeneralSecurityException, IOException {
+        Configuration cfg = configuration();
+        KeysetHandle recipient = checkedRecipient(publicBytes);
         byte[] context = binding(TinkProtoKeysetFormat.serializeKeysetWithoutSecret(recipient, cfg));
         KeysetHandle session = KeysetHandle.generateNew(SESSION, cfg);
         byte[] secret = TinkProtoKeysetFormat.serializeKeyset(session, InsecureSecretKeyAccess.get(), cfg);

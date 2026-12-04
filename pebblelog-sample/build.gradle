@@ -4,7 +4,34 @@ plugins {
 
 apply from: rootProject.file('gradle/android-common.gradle')
 
+abstract class PrepareSupportRecipient extends JavaExec {
+    @OutputDirectory abstract DirectoryProperty getOutputDirectory()
+}
+
+def recipient = providers.gradleProperty('pebblelogRecipientFile')
+if (recipient.isPresent()) {
+    androidComponents.onVariants(androidComponents.selector().all(), { variant ->
+        def prepare = tasks.register("prepare${variant.name.capitalize()}SupportRecipient", PrepareSupportRecipient) {
+            dependsOn ':support-cli:classes'
+            def keyFile = rootProject.file(recipient.get())
+            inputs.file(keyFile)
+            classpath = files(provider { project(':support-cli').sourceSets.main.runtimeClasspath })
+            mainClass = 'dev.pebblelog.support.SupportCli'
+            args 'public', keyFile.absolutePath
+            doFirst { standardOutput = new ByteArrayOutputStream() }
+            doLast {
+                def folder = outputDirectory.get().asFile
+                folder.mkdirs()
+                new File(folder, 'support-recipient.pbkey').bytes =
+                    Base64.decoder.decode(standardOutput.toString('US-ASCII').trim())
+            }
+        }
+        variant.sources.assets.addGeneratedSourceDirectory(prepare, { it.outputDirectory })
+    } as Action)
+}
+
 android {
+    sourceSets.main.kotlin.srcDir(recipient.isPresent() ? 'src/encrypted/kotlin' : 'src/plain/kotlin')
     namespace = 'dev.pebblelog.sample'
     // The default instrumentation target remains the ordinary debug Sample.
     testBuildType = providers.gradleProperty('pebblelogContractTests').isPresent() ? 'contract' : 'debug'
@@ -37,6 +64,7 @@ android {
 
 dependencies {
     implementation project(':pebblelog-android')
+    if (recipient.isPresent()) implementation project(':pebblelog-support')
     androidTestImplementation 'androidx.test:runner:1.6.2'
     androidTestImplementation 'junit:junit:4.13.2'
 }

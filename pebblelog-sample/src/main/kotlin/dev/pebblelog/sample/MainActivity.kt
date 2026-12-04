@@ -20,7 +20,6 @@ import android.widget.ArrayAdapter
 import android.widget.CheckBox
 import android.widget.ScrollView
 import android.widget.Spinner
-import dev.pebblelog.SupportBundle
 import dev.pebblelog.SupportRequest
 import java.io.IOException
 import dev.pebblelog.Log as ProductLog
@@ -97,7 +96,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(pad, pad, pad, pad)
             addView(TextView(context).apply { text = "保存支持日志"; textSize = 24f })
-            addView(TextView(context).apply { text = "选择时间范围。ZIP 内的日志可由接收方直接阅读。" })
+            addView(TextView(context).apply { text = DeliveryFormat.description })
             addView(range)
             addView(diagnostics)
             addView(trace)
@@ -132,8 +131,8 @@ class MainActivity : Activity() {
         try {
             startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
                 addCategory(Intent.CATEGORY_OPENABLE)
-                type = "application/zip"
-                putExtra(Intent.EXTRA_TITLE, "PebbleLog-" + end + ".zip")
+                type = DeliveryFormat.mime
+                putExtra(Intent.EXTRA_TITLE, "PebbleLog-" + end + DeliveryFormat.extension)
             }, 41)
         } catch (_: ActivityNotFoundException) {
             pending = null
@@ -167,13 +166,13 @@ class MainActivity : Activity() {
     private fun shareDocument(uri: Uri) {
         try {
             val send = Intent(Intent.ACTION_SEND).apply {
-                type = "application/zip"
+                type = DeliveryFormat.mime
                 putExtra(Intent.EXTRA_STREAM, uri)
                 clipData = ClipData.newRawUri("PebbleLog", uri)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             startActivity(Intent.createChooser(send, "分享支持日志"))
-        } catch (_: ActivityNotFoundException) { status.text = "没有可接收 ZIP 的应用。" }
+        } catch (_: ActivityNotFoundException) { status.text = "没有可接收此文件的应用。" }
     }
 
     override fun onSaveInstanceState(out: Bundle) {
@@ -208,7 +207,7 @@ private class SupportDelivery {
         Thread({
             val result = try {
                 val stream = app.contentResolver.openOutputStream(uri, "wt") ?: throw IOException("destination")
-                stream.use { SupportBundle.write(app, request, it) }
+                stream.use { DeliveryFormat.write(app, request, it) }
             } catch (_: Exception) { null }
             android.os.Handler(Looper.getMainLooper()).post {
                 busy = false

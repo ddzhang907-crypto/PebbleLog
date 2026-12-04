@@ -41,6 +41,8 @@ PebbleLog.exportLogs(applicationContext, request) { result ->
 
 先执行 `.\\gradlew.bat :support-cli:installDist :pebblelog-android:publishReleasePublicationToVerificationRepository :pebblelog-support:publishReleasePublicationToVerificationRepository`。在受控桌面用 `tools/support-cli/build/install/support-cli/bin/support-cli.bat keygen recipient.public recipient.private` 生成一对新文件，仅将 `recipient.public` 随受信宿主发布。
 
+要演示完整的手机取件流程，执行 `.\\gradlew.bat :pebblelog-sample:assembleRelease -PpebblelogRecipientFile=<受信公钥文件>` 并安装 Sample。此构建通过系统文件选择器保存 `.pbse`，使用系统分享面板交给支持方。构建任务解析并重新序列化公开密钥，输入私钥将使构建失败。普通 Sample 使用可读 ZIP。
+
 需要加密交付的宿主引入 `local.pebblelog.verification:pebblelog-support:0.5.0-local`，工作线程把选定的目标输出流交给 `EncryptedSupport.write(context, request, publicBytes, destination)`。成功关闭目标流后交付 `.pbse`。支持方在 JDK 17 或更高版本上运行 `support-cli decrypt recipient.private case.pbse case.zip`，打开其中的 `coverage.json` 核对范围和遗漏。Windows 使用 `support-cli.bat`。私钥和最终明文留在受控位置。[封装格式与轮换](../adr/0010-recipient-support-export.md)
 
 ## 实测与安全复核

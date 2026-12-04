@@ -118,10 +118,19 @@ public final class SupportCli {
     public static void main(String[] args) {
         try {
             if (args.length == 3 && args[0].equals("keygen")) keygen(Path.of(args[1]), Path.of(args[2]));
-            else if (args.length == 4 && args[0].equals("decrypt"))
+            else if (args.length == 2 && args[0].equals("public")) {
+                try (InputStream input = Files.newInputStream(Path.of(args[1]))) {
+                    byte[] candidate = input.readNBytes(Envelope.MAX_KEY_BYTES + 1);
+                    try {
+                        KeysetHandle key = Envelope.checkedRecipient(candidate);
+                        byte[] canonical = TinkProtoKeysetFormat.serializeKeysetWithoutSecret(key, Envelope.configuration());
+                        System.out.println(java.util.Base64.getEncoder().encodeToString(canonical));
+                    } finally { Arrays.fill(candidate, (byte) 0); }
+                }
+            } else if (args.length == 4 && args[0].equals("decrypt"))
                 decrypt(Path.of(args[1]), Path.of(args[2]), Path.of(args[3]));
             else {
-                System.err.println("Usage: support-cli keygen PUBLIC PRIVATE | decrypt PRIVATE SUPPORT.pbse OUTPUT.zip");
+                System.err.println("Usage: support-cli keygen PUBLIC PRIVATE | public PUBLIC | decrypt PRIVATE SUPPORT.pbse OUTPUT.zip");
                 System.exit(2);
             }
         } catch (GeneralSecurityException | IOException | RuntimeException failure) {
